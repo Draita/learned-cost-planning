@@ -3,7 +3,7 @@
 A GOAP (goal-oriented action planning) agent whose action costs are learned online instead of tuned by hand. A pack of predators ("Echoes") hunts a simulated player in a headless voxel arena. The player is a planning agent too, and learns from its own outcomes. Tactics are never scripted: every behaviour comes out of the learned costs. The same code also compiles into a Minecraft 1.21.1 Fabric mod, where the Echoes hunt real players.
 
 <p align="center"><img src="docs/figures/fig4_replay.gif" width="860"></p>
-<sub>A recorded Arena round, seen from above: the Echo pack hunting the simulated player.</sub>
+<sub>A recorded Arena round from the `verbs5` final model (showcase seed 4242), seen from above: the Echo pack hunting the simulated player.</sub>
 
 <p align="center"><img src="docs/figures/fig9_terrain.png" width="560"></p>
 <sub>The terrain of one recorded round (a 160 × 160 arena), shaded by biome and height, with water depth and tree canopies. The white line is the player's path, red lines are Echo paths (each dot is where it ended), and the purple square is the nest.</sub>
@@ -80,13 +80,27 @@ Every generation passed the gate for both models (better held-out log loss than 
 
 **Action ablation.** The trainer also fits each model without the action columns. For the player the AUC drops from about .78 to .64, so it has learned which decision helps in which situation. For the hunter it does not drop at all (gain about .001): the hunter model rates how promising a situation is, not which action to take there. Its AUC of about .8 is real but does not help the planner choose. This is the main open problem.
 
+![Action-column ablation](docs/figures/fig10_action_ablation.png)
+<sub>Removing the action columns drops the player model's held-out AUC by .15-.18; the hunter model's does not move (gain .000-.001).</sub>
+
+![Player outcomes per generation](docs/figures/fig11_player_outcomes.png)
+<sub>`verbs5`: loot 39 / 37 / 25 %, escape 23 / 22 / 8 %, kill 30 / 20 / 36 % for generations 0-2.</sub>
+
+![Kill percentage per round, per generation](docs/figures/fig1_learning_curve.png)
+<sub>Kill rate per round index within each generation. `verbs4` stays at about 29-31 %; `verbs5` generation 1 dips mid-generation, generation 2 peaks at about 45 %.</sub>
+
+![Generation comparison](docs/figures/fig2_gen_comparison.png)
+<sub>Kill %, Echo deaths per round and Echo deaths per kill for `verbs4` and `verbs5`.</sub>
+
+![Hunter held-out log loss and AUC against baselines](docs/figures/fig3_catboost_heldout.png)
+<sub>Hunter model on held-out worlds: AUC .82 / .81 / .86 in `verbs5`, log loss well under the constant baseline.</sub>
+
+The sections below are earlier runs, kept for reference.
+
 ### Hunter learning curve
 
 Run `loop30` played 2 generations of 192 rounds each. Kill percentage went from 39.1 to 43.8, and deaths per kill from .99 to .82.
 
-![Kill percentage per round, per generation](docs/figures/fig1_learning_curve.png)
-
-![Generation comparison](docs/figures/fig2_gen_comparison.png)
 
 ### Held-out gate
 
@@ -99,7 +113,6 @@ Both `loop30` generations passed. Log loss on held-out worlds (lower is better):
 
 The AUC of about .69 is modest. The model separates good from bad action choices better than a constant guess, and that is roughly all it claims.
 
-![Hunter held-out log loss and AUC against baselines](docs/figures/fig3_catboost_heldout.png)
 
 ### Player model
 
@@ -124,8 +137,6 @@ Run `test3-v2` trained the hunter from scratch on hunt schema v2 over 3 generati
 | 2 | 192 | 53.1 | .84 | **.5275** | .6369 | .5613 | .764 | pass, beats previous |
 
 The older `loop30` hunter reached an AUC of about .69 and a kill rate of about 40-44 %. The schema v2 hunter scores higher on both, but the signal is early: 3 generations, each short, and a hunter that is still improving. Kill percentage between the two runs is also not a like-for-like comparison, since the player model differs.
-
-![Generation comparison, including test3-v2](docs/figures/fig2_gen_comparison.png)
 
 ### Hunter against a learning player
 

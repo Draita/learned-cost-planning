@@ -7,9 +7,8 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.lines import Line2D
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-B = os.path.join(ROOT, "build/brain-train/loop30-20261130")
-B3 = os.path.join(ROOT, "build/brain-train/gen3-20261130")
-B4 = os.path.join(ROOT, "build/brain-train/test3-v2-20261130")
+B = os.path.join(ROOT, "build/brain-train/verbs4")
+B3 = os.path.join(ROOT, "build/brain-train/verbs5")
 OUT = os.path.join(ROOT, "docs/figures"); os.makedirs(OUT, exist_ok=True)
 ACC, GREY, DARK, ORG, GRN = "#1f6fd1", "#9aa0a6", "#222222", "#e07b1a", "#2a9d6f"
 plt.rcParams.update({"figure.facecolor": "white", "axes.facecolor": "white", "font.size": 12,
@@ -20,16 +19,14 @@ def save(fig, name): fig.savefig(os.path.join(OUT, name), dpi=100); plt.close(fi
 def title(fig, t): fig.suptitle(t, x=0.01, ha="left", fontweight="bold")
 
 def rounds(base, g, v): return pd.read_csv(f"{base}/gen-{g:02d}/arena/{v}.rounds.csv")
-RUNS = {"loop30": (B, (0, 1)), "gen3": (B3, (0, 1, 2))}
+RUNS = {"verbs4": (B, (0, 1, 2)), "verbs5": (B3, (0, 1, 2))}
 R = {(n, g): pd.concat([rounds(b, g, "plain"), rounds(b, g, "geared")]) for n, (b, gs) in RUNS.items() for g in gs}
 S = {n: pd.read_csv(f"{b}/summary.csv") for n, (b, gs) in RUNS.items()}
-FR = {**RUNS, "test3v2": (B4, (0, 1, 2))}   # runs shown in the per-generation figures (2, 3)
-SF = {n: pd.read_csv(f"{b}/summary.csv") for n, (b, gs) in FR.items()}
+FR = RUNS; SF = S
 GC = {0: GREY, 1: ACC, 2: ORG}          # colour = generation
 LAB = {0: "gen-00", 1: "gen-01", 2: "gen-02"}
-RC = {"loop30": ACC, "gen3": ORG, "test3v2": GRN}       # colour = run
-RNAME = {"loop30": "loop30 (old player labels)", "gen3": "gen3 (fixed labels, growing rounds)",
-         "test3v2": "test3-v2 (hunt schema v2, hunter from scratch)"}
+RC = {"verbs4": ACC, "verbs5": ORG}       # colour = run
+RNAME = {"verbs4": "verbs4", "verbs5": "verbs5"}
 
 # 1 learning curve: kill % per round index
 fig, ax = plt.subplots(1, 2, figsize=(W, 4.8), sharey=True)
@@ -38,7 +35,7 @@ for a, (n, (b, gs)) in zip(ax, RUNS.items()):
         d = R[(n, g)].groupby("round")["kill"].mean() * 100
         a.plot(d.index, d.values, color=GC[g], lw=.8, alpha=.35)
         a.plot(d.index, d.rolling(3, min_periods=1, center=True).mean(), color=GC[g], lw=2.5, label=LAB[g])
-    a.set_title(RNAME[n], loc="left", fontsize=11); a.set_xlabel("round index within generation (mean over worlds; bold = rolling 3)")
+    a.set_title(RNAME[n], loc="left", fontsize=11); a.set_xlabel("round index (mean over worlds; bold = rolling 3)")
     a.set_ylim(0, 100); a.legend(loc="upper right")
 ax[0].set_ylabel("Player killed (%)")
 title(fig, "Kill rate per round, by generation"); fig.tight_layout(rect=(0, 0, 1, .94)); save(fig, "fig1_learning_curve.png")
@@ -47,27 +44,27 @@ title(fig, "Kill rate per round, by generation"); fig.tight_layout(rect=(0, 0, 1
 fig, ax = plt.subplots(1, 3, figsize=(W, 4.4))
 for a, (col, t) in zip(ax, [("kill_pct", "Player killed (%)"), ("echo_deaths_per_round", "Echo deaths / round"), ("deaths_per_kill", "Echo deaths per kill")]):
     for k, n in enumerate(FR):
-        d = SF[n]; x = d.gen.values + (k - 1) * .27
-        a.bar(x, d[col], .26, color=RC[n], label=RNAME[n])
+        d = SF[n]; x = d.gen.values + (k - .5) * .3
+        a.bar(x, d[col], .28, color=RC[n], label=RNAME[n])
         for xi, v in zip(x, d[col]): a.text(xi, v, f"{v:.2f}" if v < 10 else f"{v:.0f}", ha="center", va="bottom", fontsize=7)
     a.set_title(t, fontsize=11); a.set_xticks([0, 1, 2]); a.set_xticklabels(["gen-00", "gen-01", "gen-02"]); a.grid(axis="x", visible=False)
     a.set_ylim(0, a.get_ylim()[1] * 1.1)
-ax[0].set_ylim(0, 85); ax[0].legend(loc="upper left", fontsize=7)
-title(fig, "Per-generation outcome (loop30: 192 rounds/gen; gen3: 128 / 256 / 384; test3-v2: 64 / 128 / 192)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig2_gen_comparison.png")
+ax[0].set_ylim(0, 60); ax[0].legend(loc="upper left", fontsize=8)
+title(fig, "Per-generation outcome (verbs4, verbs5: 64 / 128 / 192 rounds per generation)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig2_gen_comparison.png")
 
 # 3 hunter model held-out
 fig, ax = plt.subplots(1, 2, figsize=(W, 4.6))
 for n in FR:
-    d = SF[n]; ls = {"loop30": "-", "gen3": "--", "test3v2": ":"}[n]; m = {"loop30": "o", "gen3": "s", "test3v2": "^"}[n]
+    d = SF[n]; ls = {"verbs4": "--", "verbs5": "-"}[n]; m = {"verbs4": "s", "verbs5": "o"}[n]
     ax[0].plot(d.gen, d.heldout_logloss, ls, marker=m, color=ACC, lw=2, label=f"{n} CatBoost")
     ax[0].plot(d.gen, d.const_logloss, ls, marker=m, color=GREY, lw=2, label=f"{n} constant")
     ax[0].plot(d.gen, d.prev_logloss, ls, marker=m, color=ORG, lw=2, label=f"{n} previous model")
     ax[1].plot(d.gen, d.heldout_auc, ls, marker=m, color=RC[n], lw=2, label=RNAME[n])
-ax[0].set_ylabel("held-out log loss (lower is better)"); ax[0].legend(fontsize=6, ncol=3, loc="lower right")
+ax[0].set_ylabel("held-out log loss (lower is better)"); ax[0].legend(fontsize=7, ncol=2, loc="upper right"); ax[0].set_ylim(0, .8)
 ax[1].axhline(.5, color=GREY, ls=":", lw=1.5); ax[1].text(2, .505, "chance (0.5)", ha="right", va="bottom", color="#666", fontsize=10)
-ax[1].set_ylabel("held-out AUC"); ax[1].set_ylim(.4, .8); ax[1].legend(fontsize=9, loc="lower right")
+ax[1].set_ylabel("held-out AUC"); ax[1].set_ylim(.4, .9); ax[1].legend(fontsize=9, loc="lower right")
 for a in ax: a.set_xticks([0, 1, 2]); a.set_xlabel("generation"); a.grid(axis="x", visible=False)
-title(fig, "Hunt-success model on held-out worlds (solid loop30, dashed gen3, dotted test3-v2)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig3_catboost_heldout.png")
+title(fig, "Hunt-success model on held-out worlds (solid verbs5, dashed verbs4)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig3_catboost_heldout.png")
 
 # 6 player model
 pm = []
@@ -86,7 +83,7 @@ for xi, (_, m, _) in zip(x, pm):
     ax[1].text(xi + w/2, m["held_out_logloss"], f'{m["held_out_logloss"]:.2f}', ha="center", va="bottom", fontsize=9)
 ax[1].set_ylabel("held-out log loss (lower is better)"); ax[1].set_ylim(0, 1.05); ax[1].legend(loc="upper right", fontsize=9)
 for a in ax: a.set_xticks(x); a.set_xticklabels([l for l, _, _ in pm], fontsize=9); a.grid(axis="x", visible=False)
-title(fig, "Player model: old labels (blue) vs within-round advantage labels (orange)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig6_player_model.png")
+title(fig, "Player model on held-out worlds (verbs4 blue, verbs5 orange)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig6_player_model.png")
 
 # 7 collisions A/B
 ab = [("Collision ticks", 1000, 489), ("Collisions", 38, 23), ("Player killed (%)", 22, 28), ("Strikes / round", 4.86, 6.52), ("Hits / round", 1.84, 2.52)]
@@ -145,25 +142,52 @@ ax[0].legend(handles=[Line2D([], [], marker="o", color="w", markerfacecolor=ACC,
     Line2D([], [], marker="*", color="w", markerfacecolor="#aaa", ms=11, label="nest")], loc="lower left", fontsize=7, frameon=True, framealpha=.9, handletextpad=.2)
 title(fig, "Echo spawn layouts, 160x160 room, 6 Echoes (approximate port of Arena.place, seed 11)"); fig.tight_layout(rect=(0, 0, 1, .92)); save(fig, "fig8_spawn_layouts.png")
 
-# 5 plan timing (loop30 data, both gens)
+# 5 plan timing (verbs5)
 fig, ax = plt.subplots(figsize=(W, 4.4))
-allr = pd.concat([R[("loop30", 0)].assign(g=0), R[("loop30", 1)].assign(g=1)]); allr = allr[allr.brain_plans > 0].copy()
+allr = pd.concat([*[R[("verbs5", g)].assign(g=g) for g in (0, 1, 2)]]); allr = allr[allr.brain_plans > 0].copy()
 allr["mspp"] = allr.brain_plan_ms / allr.brain_plans
 bins = np.linspace(0, allr.mspp.quantile(.995), 50)
-for g in (0, 1): ax.hist(allr[allr.g == g].mspp, bins, color=GC[g], alpha=.65, label=LAB[g])
+for g in (0, 1, 2): ax.hist(allr[allr.g == g].mspp, bins, color=GC[g], alpha=.65, label=LAB[g])
 ax.axvline(8, color=DARK, ls="--", lw=1.5); ax.text(8.3, ax.get_ylim()[1] * .92, "8 ms plan budget", fontsize=11)
 ax.set_xlabel("mean ms per plan (one point per round)"); ax.set_ylabel("rounds"); ax.legend(loc="upper right")
-ax.set_title(f"Planner cost: median {allr.mspp.median():.1f} ms/plan, {100 * allr.over_8ms.sum() / allr.brain_plans.sum():.0f}% of plans over 8 ms (parallel-load run)",
+ax.set_title(f"Planner cost: median {allr.mspp.median():.1f} ms/plan, {100 * allr.over_8ms.sum() / allr.brain_plans.sum():.0f}% of plans over 8 ms (verbs5)",
              loc="left", fontweight="bold", fontsize=12)
 fig.tight_layout(); save(fig, "fig5_plan_timing.png")
 
 # 4 replay GIF: the Arena viewer's own canvas rendering (headless Edge), see replay_gif.py
 import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from replay_gif import make as replay_make
-rp = os.path.join(B4, "gen-02/showcase/replay/round-0.html")
+rp = os.path.join(B3, "final/showcase/replay/round-0.html")
+if not os.path.exists(rp): rp = os.path.join(B3, "gen-02/showcase/replay/round-0.html")
 print("replay", rp, replay_make(rp, os.path.join(OUT, "fig4_replay.gif")))
 # fig9: BigViz.room terrain + cross-section, written next to every replay round (round-N-terrain.png / -slice.png)
 import shutil
 for k in ("terrain", "slice"):
     src = rp.replace(".html", "-" + k + ".png")
     if os.path.exists(src): shutil.copy(src, os.path.join(OUT, "fig9_" + k + ".png")); print("fig9", k, src)
+
+# 10 action ablation (verbs5)
+d = S["verbs5"]; pj = lambda g: json.load(open(f"{B3}/player-model-0{g}.metrics.json")); hj = lambda g: json.load(open(f"{B3}/model-0{g}.metrics.json"))
+fig, ax = plt.subplots(1, 2, figsize=(W, 4.6), gridspec_kw={"width_ratios": [1.6, 1]})
+x = np.arange(3); w = .2
+for i, (lab, fn, c, key) in enumerate([("hunter", hj, ACC, "held_out"), ("player", pj, ORG, "held_out")]):
+    ms = [fn(g) for g in range(3)]
+    with_ = [m["held_out_auc"] for m in ms]; no = [m.get("held_out_auc_no_action", np.nan) for m in ms]
+    ax[0].bar(x + (2 * i - 1.5) * w, with_, w, color=c, label=f"{lab}, all columns")
+    ax[0].bar(x + (2 * i - .5) * w, no, w, color=c, alpha=.4, hatch="//", label=f"{lab}, no action columns")
+    for xi, v in zip(x + (2 * i - 1.5) * w, with_): ax[0].text(xi, v, f"{v:.2f}", ha="center", va="bottom", fontsize=8)
+    for xi, v in zip(x + (2 * i - .5) * w, no): ax[0].text(xi, v, f"{v:.2f}", ha="center", va="bottom", fontsize=8)
+ax[0].axhline(.5, color=GREY, ls=":"); ax[0].set_ylim(.4, 1); ax[0].set_xticks(x); ax[0].set_xticklabels(LAB.values()); ax[0].set_ylabel("held-out AUC"); ax[0].legend(fontsize=8, loc="upper left", ncol=2); ax[0].grid(axis="x", visible=False)
+ax[1].bar(x - .18, d.action_auc_gain, .34, color=ACC, label="hunter"); ax[1].bar(x + .18, d.p_action_auc_gain, .34, color=ORG, label="player")
+for xi, v in zip(x - .18, d.action_auc_gain): ax[1].text(xi, v, f"{v:.3f}", ha="center", va="bottom", fontsize=9)
+for xi, v in zip(x + .18, d.p_action_auc_gain): ax[1].text(xi, v, f"{v:.3f}", ha="center", va="bottom", fontsize=9)
+ax[1].set_ylim(0, .22); ax[1].set_xticks(x); ax[1].set_xticklabels(LAB.values()); ax[1].set_ylabel("AUC gain from action columns"); ax[1].legend(fontsize=9); ax[1].grid(axis="x", visible=False)
+title(fig, "Action-column ablation (verbs5): the player model uses the Echo's action, the hunter model does not"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig10_action_ablation.png")
+
+# 11 player outcomes (verbs5)
+fig, ax = plt.subplots(figsize=(W, 4.4)); w = .26
+for i, (col, lab, c) in enumerate([("loot_pct", "looted", GRN), ("escape_pct", "escaped", ACC), ("kill_pct", "killed", ORG)]):
+    xs = x + (i - 1) * w; ax.bar(xs, d[col], w, color=c, label=lab)
+    for xi, v in zip(xs, d[col]): ax.text(xi, v, f"{v:.0f}", ha="center", va="bottom", fontsize=10)
+ax.set_xticks(x); ax.set_xticklabels(LAB.values()); ax.set_ylabel("rounds (%)"); ax.set_ylim(0, 50); ax.legend(); ax.grid(axis="x", visible=False)
+title(fig, "Player outcomes per generation (verbs5)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig11_player_outcomes.png")
