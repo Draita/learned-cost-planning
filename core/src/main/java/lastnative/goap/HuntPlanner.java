@@ -36,7 +36,6 @@ public final class HuntPlanner {
     public record Mate(Vec pos, Vec target, long strike) {}
     /** Steps a plan may have: maxMoves moves, the wait, the strike, and a signal when one is on offer. */
     int depth() { return (DEEPEN ? MAX_MOVES : (int) tune.get("maxMoves")) + 2 + (signalReady && tune.get("signalOn") > 0 && !(DEEPEN && SIGNAL.equals("post")) ? 1 : 0); }
-    static final double CROWD_DIST = 2.5;
     /** Longest unseen time a chase is still offered; HuntBrain.LOST_CHASE in seconds. */
     static final double CHASE_SECONDS = HuntBrain.LOST_CHASE / 20.0;
     /** Live guard only: NODES is the real, deterministic bound. A search the clock cuts short is counted in timedOut and logged. */
@@ -136,36 +135,15 @@ public final class HuntPlanner {
             for (int i = 0; i < spots.size(); i++) actions.add(Actions.hold("ambush", spots, i, sit.prey(), tune.get("ambushDist")));
             if (fallen >= 4) goals.add(new Goal<>("avoid", CAUTION * Math.min(6, fallen), s -> s.hidden() && spots.get(s.at()).pos().dist(sit.prey()) > AVOID_DIST));
         }
-        // a charge from a side that got this Echo killed loses chance, so another side (a flank) wins; an intruder raises it
-        actions.replaceAll(a -> {
-            if (!a.name().equals("attack") && !a.name().equals("chase")) return a;
-            return Actions.weigh(a, s -> {
-                String side = q.eye() == null || q.look() == null ? "front" : Memory.side(q.eye(), q.look(), spots.get(s.at()).pos());
-                return (1 + .5 * intrusion) / (1 + Math.max(0, deaths.applyAsInt(side) - allies));
-            });
-        });
+        // deaths from a side, allies at hand and intrusion carry no hand-set factor on attack or chase: they are features
+        // (side_deaths, allies, intrusion in x()), so the learners find what a charge from a deadly side is worth
+        // packmates carry no hand-set bonus or penalty: what a joint strike, a player facing a mate or a crowded spot is worth is
+        // learned through the features mate_seen, mate_eta and mate_spot_dist (x()), like every other cost
         mateSeen = Double.NaN;
-        boolean mateOn = tune.get("mateOn") > 0 && mates != null && !mates.isEmpty();
         if (mates != null && !mates.isEmpty() && q.eye() != null && q.look() != null) {
             int n = 0;
             for (Mate m : mates) if (sees(q.eye(), q.look(), m.pos())) n++;
             mateSeen = n / (double) mates.size();
-        }
-        if (mateOn) {
-            // packmates: a strike close in time to a mate's, or while the player looks at a mate, is worth more; crowding a mate's spot costs
-            double tog = tune.get("mateTogether"), face = tune.get("mateFace"), crowd = tune.get("mateCrowd"), win = tune.get("mateWindow");
-            double faced = mateSeen > 0 ? 1 + face : 1;
-            List<Mate> ms = mates;
-            actions.replaceAll(a -> {
-                if (a.name().equals("attack")) return Actions.weigh(a, s -> {
-                    for (Mate m : ms) if (m.strike() >= 0 && Math.abs(s.tick() - m.strike()) <= win) return faced * (1 + tog);
-                    return faced;
-                });
-                if (!a.name().startsWith("move/")) return a;
-                Vec at = spots.get(spotOf(a.name())).pos();
-                for (Mate m : ms) if (m.target() != null && m.target().dist(at) <= CROWD_DIST) return new Action<>(a.name(), a.pre(), a.effect(), s -> a.cost().applyAsDouble(s) + crowd);
-                return a;
-            });
         }
         boolean sig = signalReady && hunt != null && tune.get("signalOn") > 0;
         if (sig) { actions.add(Actions.signal("signalA", tune)); actions.add(Actions.signal("signalB", tune)); }
@@ -608,7 +586,10 @@ public final class HuntPlanner {
             x[SITUATION + 4] = lastQuery.forecasts().isEmpty() ? Double.NaN : 1 - lastQuery.forecasts().stream().mapToDouble(Forecast::p).max().orElse(0);
             x[SITUATION + 5] = reserved == null ? Double.NaN : reserved.contains(to.pos()) ? 1 : 0;
             if (tune.get("feat") > 0) {
-                x[SIDE] = eye == null || lastQuery.look() == null ? Double.NaN : switch (Memory.side(eye, lastQuery.look(), to.pos())) { case "front" -> 0; case "side" -> 1; default -> 2; };
+                String side = eye == null || lastQuery.look() == null ? null : Memory.side(eye, lastQuery.look(), to.pos());
+                x[SIDE] = side == null ? Double.NaN : switch (side) { case "front" -> 0; case "side" -> 1; default -> 2; };
+                x[SDEATHS] = side == null ? Double.NaN : deaths.applyAsInt(side); // deaths against this player from the side this spot faces
+                x[ALLIES] = allies; x[INTRUDE] = intrusion;
                 x[HELD] = chaseHeld;
                 x[MSEEN] = mateSeen;
                 if (mates != null && !mates.isEmpty()) {
@@ -746,10 +727,11 @@ public final class HuntPlanner {
     }
     /** Candidate slots 0-5 are the original six; the rest were appended, so older journals (shorter rows, padded with NaN) still load. */
     static final int SITUATION = 11, CANDIDATE = 15;
-    /** One more trailing MoA slot, "moves already made + 1" of the candidate (DEPTH), exists only when the run starts with -Dgoap.deepen or -Dgoap.moaRank (otherwise the learners keep their old width).
-     *  Training rows (the executed first action) leave it NaN; beam ranking queries fill it with the candidate's place in the plan (2, 3, 4). Old journals are shorter and pad NaN. */
+    /** DEPTH = "moves already made + 1" of the candidate, filled only when the run starts with -Dgoap.deepen or -Dgoap.moaRank (else NaN).
+     *  Training rows (the executed first action) leave it NaN; beam ranking queries fill it with the candidate's place in the plan (2, 3, 4).
+     *  After it (schema v2): side_deaths, allies, intrusion. Old journals are shorter and pad NaN. */
     static final boolean DEPTH_FEATURE = Boolean.getBoolean("goap.deepen") || Boolean.getBoolean("goap.moaRank");
-    static final int DEPTH = SITUATION + CANDIDATE, FEATURES = SITUATION + CANDIDATE + (DEPTH_FEATURE ? 1 : 0);
+    static final int DEPTH = SITUATION + CANDIDATE, SDEATHS = DEPTH + 1, ALLIES = DEPTH + 2, INTRUDE = DEPTH + 3, FEATURES = DEPTH + 4;
     static final int SIDE = SITUATION + 6, HELD = SITUATION + 7, MSEEN = SITUATION + 8, METEA = SITUATION + 9, MSPOT = SITUATION + 10, SIGA = SITUATION + 11, SIGB = SITUATION + 13;
     /** Optional MOA learner (null = off), set by the brain. */
     MoaCost moa;

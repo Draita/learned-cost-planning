@@ -6,7 +6,8 @@ import lastnative.core.Api.Vec;
 final class Phys {
     static final double EPS = 1e-7;
     final Room r;
-    final double w, h, step, jumpV, g, drag;
+    final double w, step, jumpV, g, drag;
+    double h; // body height: follows the posture (crawl 1.4) like the mod entity's dimensions, see resize
     double x, y, z, vx, vy, vz, fall, stuckProgress = .16;
     int stuckLimit = 30;
     /** Water: head under = air runs down (AIR ticks, then 1 dmg/s via tick()'s return); swimTo = wished feet y (NaN = none) makes the body swim up. */
@@ -25,6 +26,9 @@ final class Phys {
 
     /** Player body: 0.6 x 1.8, step-up 0.6, jump 0.42 (1.25 blocks), auto-jump on one-block steps. */
     static Phys player(Room r, Vec p) { Phys q = new Phys(r, p, .6, 1.8, .6, .42, .08, .98); q.autoJump = true; return q; }
+
+    /** Posture height change; growing back needs headroom (an Echo crawling under a ceiling stays low). */
+    boolean resize(double nh) { double old = h; h = nh; if (nh > old && hit(x, y, z)) { h = old; return false; } return true; }
 
     void tp(Vec p) { x = p.x(); y = p.y(); z = p.z(); ax = x; az = z; still = 0; stuck = false; vx = vy = vz = 0; fall = 0; }
     Vec pos() { return new Vec(x, y, z); }

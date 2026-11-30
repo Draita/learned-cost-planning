@@ -15,6 +15,8 @@ import java.util.*;
 
 /** Autonomous territorial predator: stalks, then charges even when watched. Input is Percepts and director orders only: never PlayerTruth or the live predictor view. */
 public final class HuntBrain extends lastnative.agent.AgentBrain {
+    /** Ticks between repeated failure reports while a body stays stuck (Arena Echo and the mod's Mind), so a blocked route is dropped and learned from. */
+    public static final int STUCK_REPORT = 40;
     /** Read-only learned query, usable only after the creature has seen the player. */
     public interface Model { PlayerPredictor.Learned learned(Sensors.Snapshot s, int seconds); }
 
@@ -605,6 +607,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     /** DirectorHunt hint: the player's position only (no velocity, predictions or combat effect). Starts the lost clock again. */
     public void hint(Vec pos, long tick) { hintPos = pos; hintTick = tick; plan = null; planTick = Long.MIN_VALUE / 4; }
 
+
     /** Ticks since the last glance of QUICK_GLANCE or longer, or the last hint; since spawn when never seen. */
     public long lostFor() { return now - Math.max(glanceTick, hintTick); }
 
@@ -615,12 +618,12 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     private List<Forecast> forecasts() {
         List<Forecast> out = new ArrayList<>();
         engrossment = 0;
-        if (heard != null) out.add(new Forecast(heard, .5 * Math.exp(-(now - heardTick) / (double) DECAY), now, "heard"));
-        if (hintPos != null) out.add(new Forecast(hintPos, .5 * Math.exp(-(now - hintTick) / (double) DECAY), now, "director"));
+        if (heard != null) out.add(new Forecast(heard, .5 * Math.exp(-(now - heardTick) / (double) DECAY), heardTick, "heard"));
+        if (hintPos != null) out.add(new Forecast(hintPos, .5 * Math.exp(-(now - hintTick) / (double) DECAY), hintTick, "director"));
         if (orderPos != null && now < orderUntil) out.add(new Forecast(orderPos, .5, now, "order"));
         if (belief != null) {
             double decay = Math.exp(-(now - beliefTick) / (double) DECAY);
-            out.add(new Forecast(belief.pos(), belief.confidence() * decay, now, "last-seen"));
+            out.add(new Forecast(belief.pos(), belief.confidence() * decay, beliefTick, "last-seen"));
             if (pred != null) { // predictions: fade slower when deep
                 double pdecay = Math.exp(-(now - beliefTick) / (double) (deep ? 2 * DECAY : DECAY));
                 if (pred.vel().len() > .5) out.add(new Forecast(belief.pos().add(pred.vel().mul(3)), .6 * belief.confidence() * pdecay, beliefTick + 60, "extrapolated"));
@@ -642,7 +645,8 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                 }
             }
         }
-        return out.stream().filter(f -> f.p() > .05 && f.tick() + Actions.WAIT_AFTER >= now)
+        // a belief keeps the tick it was formed (not now), so a wait on it lapses after its window and a stale sighting is dropped
+        return out.stream().filter(f -> f.p() > .05 && f.tick() + Actions.window(f) >= now)
             .sorted(Comparator.comparingDouble(Forecast::p).reversed()).limit(TOP).toList();
     }
 

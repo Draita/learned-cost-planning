@@ -46,6 +46,7 @@ final class Mind {
     private Percept lastPercept;
     private PlayerPredictor.View orderView;
     private boolean inEncounter, openPrev, wasStuck, hitNow, killedNow, spottedNow;
+    private int stuckT; // = Arena Echo: a body that stays stuck keeps failing its step every STUCK_REPORT ticks
     private double travel, travelAtEncounter;
     private String lastPlan = "";
     private Vec lastTarget, prev;
@@ -117,7 +118,8 @@ final class Mind {
             creature.order(director.order(ov.o.tick, creature.lostFor(), last, creature.seenAge(), pos, DirectorHunt.exits(orderView), DirectorHunt.guess(orderView)));
             creature.quietSide(behaviour.side != null ? behaviour.side : director.orders().side()); // a territory flank job wins
         }
-        Intent out = creature.tick(q, done, stuck && !wasStuck);
+        stuckT = stuck ? stuckT + 1 : 0;
+        Intent out = creature.tick(q, done, stuck && (!wasStuck || stuckT % lastnative.goap.HuntBrain.STUCK_REPORT == 0));
         wasStuck = stuck;
         // not hunting and the brain is not hiding: the exploring, withdrawing or recovering control drives the body
         if (out == null && creature.passive && creature.current() == null) out = behaviour.idle(q, ov.o.tick);

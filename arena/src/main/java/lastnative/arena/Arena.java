@@ -156,18 +156,29 @@ public final class Arena {
         Random lr = new Random(c.seed * 0x9E3779B97F4A7C15L + r);
         List<Echo> pack = echoes.stream().filter(e -> e.terr == 0 && e.hp > 0).toList();
         String kind = c.layout.equals("mixed") ? new String[] {"ring", "groups", "scatter"}[lr.nextInt(3)] : c.layout;
-        if (kind.equals("ring")) { for (int i = 0; i < pack.size(); i++) { double a = 2 * Math.PI * i / pack.size(); pack.get(i).pos = room.clampIn(room.nests[0].add(Math.cos(a) * 3, 0, Math.sin(a) * 3)); } return; }
+        if (kind.equals("ring")) { for (int i = 0; i < pack.size(); i++) { double a = 2 * Math.PI * i / pack.size(); Vec v = cell(room.nests[0].add(Math.cos(a) * 3, 0, Math.sin(a) * 3)); pack.get(i).pos = ok(v) ? v : cell(room.nests[0]); } return; }
         int k = kind.equals("groups") ? 2 + lr.nextInt(2) : pack.size();
         List<Vec> centres = new ArrayList<>();
         for (int tries = 0; centres.size() < k && tries < 400; tries++) { // spread centres, relaxing the separation when the map is crowded
-            Vec v = room.clampIn(new Vec(room.x0 + lr.nextDouble() * room.w, Room.FLOOR, room.z0 + lr.nextDouble() * room.d));
+            Vec v = cell(new Vec(room.x0 + lr.nextDouble() * room.w, Room.FLOOR, room.z0 + lr.nextDouble() * room.d));
             double sep = c.layoutSep * (1 - tries / 400.0);
-            if (centres.stream().allMatch(o -> o.dist(v) >= sep)) centres.add(v);
+            if (centres.stream().allMatch(o -> o.dist(v) >= sep) && ok(v)) centres.add(v);
         }
+        if (centres.isEmpty()) centres.add(cell(room.nests[0]));
         for (int i = 0; i < pack.size(); i++) {
             Vec at = centres.get(i % centres.size());
-            pack.get(i).pos = kind.equals("groups") ? room.clampIn(at.add(lr.nextDouble() * 6 - 3, 0, lr.nextDouble() * 6 - 3)) : at;
+            Vec j = kind.equals("groups") ? cell(at.add(lr.nextDouble() * 6 - 3, 0, lr.nextDouble() * 6 - 3)) : at;
+            pack.get(i).pos = ok(j) ? j : at;
         }
+    }
+
+    /** A standable cell, centred: clampIn keeps the raw x/z, and an off-centre spawn can put the body box into the next block (frozen all round). */
+    private Vec cell(Vec v) { Vec c0 = room.clampIn(v); return new Vec(Math.floor(c0.x()) + .5, c0.y(), Math.floor(c0.z()) + .5); }
+
+    /** Standable is not enough: the full standing height must be clear and there must be a way off (a hilltop or pit cell can have none). */
+    private boolean ok(Vec v) {
+        for (int k = 0; k < Math.ceil(cfg.entityHeight); k++) if (room.solid(v.bx(), v.by() + k, v.bz())) return false;
+        return v.dist(room.nests[0]) < 2 || !room.path(v, room.nests[0]).isEmpty();
     }
 
     /** calib spawn "front": the fighter stands 4 blocks inside the -z wall facing +z; Echo i is 8 ahead, sideways 0,-3,+3,-6 (Session.spawn / spot). */

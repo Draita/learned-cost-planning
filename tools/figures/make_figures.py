@@ -153,44 +153,9 @@ ax.set_title(f"Planner cost: median {allr.mspp.median():.1f} ms/plan, {100 * all
              loc="left", fontweight="bold", fontsize=12)
 fig.tight_layout(); save(fig, "fig5_plan_timing.png")
 
-# 4 replay GIF (recorded Arena round, top-down). No gen3 replay exists; use the newest gen3-era one if found
-gen3_rp = sorted(glob.glob(os.path.join(B3, "**/replay/round-*.html"), recursive=True), key=os.path.getmtime)
-rp = gen3_rp[-1] if gen3_rp else os.path.join(ROOT, "build/arena-replays/20261129-190733-fighter_replay/round-1.html")
-txt = open(rp, encoding="utf-8").read()
-D = json.loads(re.search(r"const D=(\{.*?\}),F=D\.frames", txt, re.S).group(1))
-F = D["frames"]; h = (np.array(D["map"]).reshape(D["w"], D["d"]) // 5).astype(float)
-x0, z0 = D["x0"], D["z0"]
-step = max(1, len(F) // 100); idx = list(range(0, len(F), step))   # ~100 frames at 10 fps = 10 s
-ids = sorted({int(e[0]) for f in F for e in f[6]})
-fig, ax = plt.subplots(figsize=(8, 8 * D["d"] / D["w"] + .5)); fig.set_dpi(75)
-ax.imshow(h.T, cmap="Greys", origin="upper", extent=(x0, x0 + D["w"], z0 + D["d"], z0), alpha=.45, vmin=h.min(), vmax=h.max() + 6)
-ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
-for s in ax.spines.values(): s.set_visible(False)
-trails = {i: ax.plot([], [], color=ACC, lw=1.2, alpha=.45)[0] for i in ids}
-pt = ax.plot([], [], color=DARK, lw=1.5, alpha=.7)[0]
-ech = ax.scatter([], [], s=60, color=ACC, zorder=5); pl = ax.scatter([], [], s=90, color=DARK, marker="s", zorder=6)
-hit = ax.scatter([], [], s=260, facecolors="none", edgecolors="#d33", lw=2, zorder=7)
-ttl = ax.text(.01, 1.01, "", transform=ax.transAxes, fontsize=11)
-ax.legend(handles=[Line2D([], [], marker="o", color="w", markerfacecolor=ACC, ms=9, label="Echo"),
-                   Line2D([], [], marker="s", color="w", markerfacecolor=DARK, ms=9, label="player"),
-                   Line2D([], [], marker="o", color="w", markerfacecolor="none", markeredgecolor="#d33", ms=11, label="damage")],
-          loc="lower right", fontsize=9, framealpha=.9, frameon=True)
-E0 = np.empty((0, 2))
-def upd(n):
-    k = idx[n]; f = F[k]; hist = F[max(0, k - 40):k + 1]
-    for i in ids:
-        p = [(e[1], e[3]) for fr in hist for e in fr[6] if int(e[0]) == i and e[6] < 6]
-        trails[i].set_data(*zip(*p)) if p else trails[i].set_data([], [])
-    pt.set_data([fr[1] for fr in hist], [fr[3] for fr in hist])
-    live = [e for e in f[6] if e[6] < 6]
-    ech.set_offsets([(e[1], e[3]) for e in live] or E0)
-    pl.set_offsets([(f[1], f[3])])
-    prev = F[max(0, k - 3)]; pe = {int(e[0]): e[5] for e in prev[6]}
-    hs = [(e[1], e[3]) for e in f[6] if int(e[0]) in pe and e[5] < pe[int(e[0])] - .01]
-    if f[5] < prev[5] - .01: hs.append((f[1], f[3]))
-    hit.set_offsets(hs or E0)
-    ttl.set_text(f"t = {f[0] / 20:4.1f} s   Echoes alive: {len(live)}   player hp {f[5]:.0f}   outcome: {D['outcome']}")
-    return []
-fig.tight_layout()
-FuncAnimation(fig, upd, frames=len(idx)).save(os.path.join(OUT, "fig4_replay.gif"), writer=PillowWriter(fps=10))
-print("replay", rp, "gif frames", len(idx), "ticks", D["ticks"], "outcome", D["outcome"], "gear", D["gear"])
+# 4 replay GIF: the Arena viewer's own canvas rendering (headless Edge), see replay_gif.py
+import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from replay_gif import make as replay_make
+show = sorted(glob.glob(os.path.join(ROOT, "build/arena-replays/*showcase*/round-1.html")), key=os.path.getmtime)
+rp = show[-1] if show else os.path.join(ROOT, "build/arena-replays/20261129-190733-fighter_replay/round-1.html")
+print("replay", rp, replay_make(rp, os.path.join(OUT, "fig4_replay.gif")))

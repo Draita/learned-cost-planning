@@ -28,9 +28,6 @@ public final class Tune {
         Map.entry("packNudge", 0.0),
         // 1 = the side / chase-held / packmate / signal features are filled (0 = NaN, as before they existed; journal length is the same)
         Map.entry("feat", 1.0),
-        // packmates in the plan: chance x (1 + mateTogether) for a strike within mateWindow ticks of a mate's planned strike, x (1 + mateFace) while
-        // the player can see a mate, plus mateCrowd cost for a move to a spot a mate heads for. 0 = off
-        Map.entry("mateOn", 1.0), Map.entry("mateTogether", 0.2), Map.entry("mateFace", 0.1), Map.entry("mateCrowd", 0.3), Map.entry("mateWindow", 20.0),
         // signals A and B: meaningless sounds. signalCost = planner cost, signalCooldown ticks between two, signalExplore = chance a
         // plan starts with one when none is chosen, signalRange = blocks a packmate hears it. 0 = off
         Map.entry("signalOn", 1.0), Map.entry("signalCost", 0.05), Map.entry("signalCooldown", 200.0), Map.entry("signalExplore", 0.03), Map.entry("signalRange", 48.0),

@@ -11,7 +11,9 @@ A GOAP (goal-oriented action planning) agent whose action costs are learned onli
 - **Learns what each action costs.** A cost is the estimated chance that an action works in the current situation. It comes from two models, an online one and an offline one, described below.
 - **Stays inside a budget.** Planning aims for 8 ms, and the whole pack shares a 10 ms per-tick budget.
 - **Learns on both sides.** The simulated player uses the same agent base, the same learned-cost machinery and the same training loop.
-- **Keeps cooperation unscripted.** Help calls, alliances and siege exist in the Arena as scripted behaviours and are switched off on purpose. A scripted pack tactic would contradict the premise that behaviour comes from learned cost.
+- **Keeps cooperation unscripted.** Echoes decide what to say, to whom and when as GOAP actions, with a learned cost per message. The Arena also has scripted help calls, alliances and siege; they are switched off on purpose, because a scripted pack tactic would contradict the premise that behaviour comes from learned cost.
+- **Learns what packmates are worth.** Each action's features include whether the player can see a packmate, how soon a packmate plans to strike and how close the action's spot is to a packmate's target. There is no hand-set bonus for striking together or penalty for crowding: the learners find what those are worth.
+- **Learns what losses mean.** Echo deaths against a player, counted per side (front, side, behind), are a feature of every action, next to the allies at hand and how far the player has intruded. A charge from a side that has cost the pack before isn't penalised by a fixed formula; the learners decide how much it matters.
 
 ```mermaid
 flowchart LR
@@ -77,13 +79,11 @@ The AUC of about .69 is modest. The model separates good from bad action choices
 
 ![Hunter held-out log loss and AUC against baselines](docs/figures/fig3_catboost_heldout.png)
 
-### Player model and the label fix
+### Player model
 
-The player's first model passed in generation 0 (AUC .873), then failed in generation 1: AUC .483 with log loss .842 against .694 for a constant guess. Worse than guessing. The cause is in the next section. After the fix, run `gen3` (3 generations, 128, 256 and 384 rounds, starting from the `loop30` hunter) gave player AUC .612, .653 and .726. It beat the constant baseline in generations 1 and 2, and in generation 2 it also beat the previous model.
+The simulated player learns with the same machinery. Each player action is labelled by its advantage within the round: the return centred on the round mean, against a running per-action baseline, with repeated identical journal rows dropped. Over run `gen3` (3 generations of 128, 256 and 384 rounds, starting from the `loop30` hunter), player AUC rose from .612 to .653 to .726. It beat the constant baseline in generations 1 and 2, and in generation 2 it also beat the previous model.
 
-![Player AUC before and after the label fix](docs/figures/fig6_player_model.png)
-
-### Hunter side of gen3
+### Hunter against a learning player
 
 | Generation | Kill % | Echo deaths per round | Deaths per kill |
 |---|---:|---:|---:|
@@ -91,64 +91,46 @@ The player's first model passed in generation 0 (AUC .873), then failed in gener
 | 1 | 39.8 | .23 | .59 |
 | 2 | 37.0 | **.17** | **.45** |
 
-The hunter candidates beat the constant baseline but not the `loop30` model, so `loop30` stayed (`kept_previous`). Kill percentage falls across generations, and that needs a careful reading. The first 8 rounds of each world stay at about 41-42 % kills. Later rounds fall because the player learns within the world, and the Echoes trade kills for survival: fewer deaths per kill. The kill rate is a mixed signal while both sides adapt.
+The `loop30` hunter stays the shipped model: the `gen3` candidates beat the constant baseline but not `loop30`. The falling kill rate needs a careful reading. The first 8 rounds of each world hold at about 41-42 % kills. Later rounds fall because the player learns within the world, and the Echoes trade kills for survival, so deaths per kill drop by almost half. While both sides adapt, the kill rate alone is a mixed signal.
 
 ### Plan timing
 
-Plans over the 8 ms target went from 91-99 % of plans to 11-23 %. Two changes did it: the whole think step now counts against the clock, and CatBoost scores all actions in one pass. A tail of about 12 ms remains from setup (the spatial spot search and action building).
-
-![Plan timing](docs/figures/fig5_plan_timing.png)
-
-### Collisions
-
-Echoes walked into each other. Body separation now also pushes when an Echo stands still. On the same 8x8 worlds, A/B:
-
-| Metric | Before | After |
-|---|---:|---:|
-| Collision ticks | 1000 | **489** |
-| Collisions | 38 | **23** |
-| Kill % | 22 | **28** |
-| Strikes | 4.86 | **6.52** |
-| Hits | 1.84 | **2.52** |
-
-![Collisions A/B](docs/figures/fig7_collisions.png)
+The whole think step counts against the 8 ms clock, and CatBoost scores all actions in one pass. 77-89 % of plans finish inside the target. The remaining tail, up to about 12 ms, comes from setup: the spatial spot search and action building.
 
 ### Spawn layouts
 
 ![Spawn layouts](docs/figures/fig8_spawn_layouts.png)
 
-## A bug found along the way
+## Design notes
 
-The player model fell below chance in the first multi-generation run, and the cause was the labels. Each player action was labelled with the raw outcome of the round. That signal leaked who won the round, and it was very noisy, so the model learned the result of the round, not whether the action was any good. An AUC of .483 is what that looks like.
-
-The fix has two parts. Each action is now labelled by its advantage within the round: the return, centred on the round mean, against a running per-action baseline. Repeated identical journal rows are dropped. After that the player AUC rose across generations (.612, .653, .726), as shown above.
-
-Two more bugs cost time.
-
-- **A 7-hour hang.** A resumed search kept stale forecast indices after the brain refreshed its forecasts, which threw an `ArrayIndexOutOfBounds`. A crashed worker then left non-daemon threads alive, so the process never exited. The search result now carries its own forecasts, and the worker pool uses daemon threads.
-- **Plan timing.** Only part of the think step used to count against the 8 ms clock, which hid how many plans ran over. See the timing numbers above.
+- **Labels.** Hunter actions are labelled by their own outcome: the step worked or it failed. Player actions are labelled by advantage within the round, because the raw round outcome mostly encodes who won the round. Trained on raw outcomes, the player model scores below a constant guess on held-out worlds (AUC .483).
+- **Resumable search.** A search that runs over several ticks keeps the forecasts it started from, so a replan in between can't invalidate a half-finished search.
+- **Planning clock.** The 8 ms target covers the whole decision step: setup, model scoring and search. Measuring only the search hides most of the overruns.
+- **Beliefs age from the moment they're formed.** A last sighting or a heard sound keeps the tick it came from, so waiting on a stale lead runs out instead of being renewed on every replan.
+- **One body model.** The Arena body uses the mod entity's hitbox: it shrinks to 1.4 blocks when crawling, and it reports failure for as long as it stays stuck, so a blocked route gets dropped and learned from.
+- **Arena workers** are daemon threads, so a world that crashes can't keep a training run alive.
 
 ## Limitations
 
-- The Arena is a simplified voxel simulation. Results there say little about how the Echoes would do against people.
-- Only about 5 generations of training have run so far. The hunter model has not improved over `loop30` since.
+- The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
+- About 5 generations of training are behind the shipped brain, and `loop30` is still the best hunter model.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The held-out AUC of about .69 is modest.
 - About 12 ms of plan-time tail remains from setup.
 - Two tests are known to be flaky: `HuntBrainTest.exploreTargetIsHeldAcrossReplans` and `SiegeTest.deterministicAndSealed`.
-- Cooperation is not learned yet. Help calls are scripted in the Arena and switched off.
-- Every number here comes from the Arena. In-game behaviour has only been checked by hand.
+- Pack talk is learned, coordinated roles are not. The Arena's scripted Coop and Siege modes (fixed roles, a fixed trust threshold for answering help) are switched off.
+- Every number here comes from the Arena. In Minecraft, behaviour has only been checked by hand.
 
-## TODO
+## Roadmap
 
-- [ ] Plateau run: train until 3 stale generations. Results will be added here.
-- [ ] Learned help calls, replacing the scripted ones.
+- [ ] Plateau run: train until 3 stale generations.
+- [ ] Measure whether distinct pack roles (flanker, blocker, striker) emerge from the learned pack features and talk, replacing the scripted Coop and Siege modes for good.
 - [ ] Remove the setup-time tail in planning.
 - [ ] Loss weighting for kills.
 
 ## Running it
 
-No release is posted yet. Build the mod jar yourself (needs JDK 21):
+Build the mod jar (needs JDK 21):
 
     ./tools/release/release-echo.ps1 -BrainDir build/brain-train/<Run> -NoInstall    # bundle an existing brain and build only
     ./tools/release/release-echo.ps1 -Train                                          # train, bundle the brain, build and install the mod jar

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "names": [
     "dist",
     "height",
@@ -27,7 +27,10 @@
     "sig_a_1",
     "sig_b_0",
     "sig_b_1",
-    "depth"
+    "depth",
+    "side_deaths",
+    "allies",
+    "intrusion"
   ],
   "actions": [
     "move/q",

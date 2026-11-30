@@ -2,7 +2,7 @@
   "seeds": 2, "seed0": 301, "threads": 4,
   "base": { "player": "goap", "echoes": 6, "popMax": 6, "rounds": 3, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5, "playerArmor": 0, "retrainEvery": 10, "personality": "mixed", "gear": "iron", "gearPower": 1, "blockReward": 0.05, "pLearn": true },
   "variants": {
-    "before": { "tune": { "packNudge": 1, "maxMoves": 2, "feat": 0, "mateOn": 0, "signalOn": 0 } },
+    "before": { "tune": { "packNudge": 1, "maxMoves": 2, "feat": 0, "signalOn": 0 } },
     "after": {}
   }
 }

@@ -41,16 +41,21 @@ class CombatTest {
         assertTrue(attacks(c, from, from + 30), "no fixed recovery pause after a hit");
     }
 
-    @Test void scriptedDeathsAgainstTheChargeChangeTheChoice(@TempDir Path dir) {
+    /** Deaths carry no hand-set penalty: the tally reaches the learners as the side_deaths feature (whether that changes the charge is learned). */
+    @Test void deathsAgainstTheChargeReachTheLearnersAsAFeature(@TempDir Path dir) {
         Path log = dir.resolve("moa.jsonl");
         MoaCost moa = HuntBrain.moaFor(log);
-        assertTrue(attacks(creature(moa), 0, 30));
+        HuntBrain fresh = creature(moa);
+        assertTrue(attacks(fresh, 0, 30));
+        assertEquals(0, fresh.brain().x("attack")[HuntPlanner.SDEATHS], "no deaths yet");
         for (int i = 0; i < 4; i++) {
             HuntBrain c = creature(moa);
             attacks(c, 0, 30);
             c.died("player");
         }
-        assertFalse(attacks(creature(moa), 0, 30), "the same charge is no longer chosen");
+        HuntBrain after = creature(moa);
+        attacks(after, 0, 30);
+        assertTrue(after.brain().x("attack")[HuntPlanner.SDEATHS] > 0, "the deaths show up in the attack's features");
         UUID player = UUID.nameUUIDFromBytes("player".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         int remembered = moa.deaths(player, "front");
         assertEquals(remembered, HuntBrain.moaFor(log).deaths(player, "front"), "the tally survives a reload");

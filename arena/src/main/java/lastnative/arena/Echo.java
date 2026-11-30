@@ -109,6 +109,7 @@ final class Echo extends EchoBehaviour {
     int burnT; long fireAt = -1000; boolean burnFire;
     private int idx, kinBlock, sidx; private long swimAt; private List<Step> swim;
     private boolean bodyStuck, wasStuck;
+    private int stuckT;
     private Act lastAct;
     private static final double SEPARATION = 1.2, CHARGE_FREE = 5;
     private static final int KIN_STUCK = 20;
@@ -215,7 +216,8 @@ final class Echo extends EchoBehaviour {
             creature.quietSide(side != null ? side : director.orders().side()); // = Mind: a territory flank job wins
         } else { if (cord != null) creature.order(cord); creature.quietSide(quietSide); }
         if (co != null && co.side(this) != null) creature.quietSide(co.side(this));
-        Intent out = creature.tick(q, done, bodyStuck && !wasStuck);
+        stuckT = bodyStuck ? stuckT + 1 : 0; // a body that stays stuck keeps failing its step (every STUCK_REPORT ticks), so the plan drops the blocked route
+        Intent out = creature.tick(q, done, bodyStuck && (!wasStuck || stuckT % lastnative.goap.HuntBrain.STUCK_REPORT == 0));
         wasStuck = bodyStuck;
         if (out == null && creature.passive && creature.current() == null) return null; // idle() drives
         if (out == null) return issued == null ? new Move(Act.WAIT, pos, new ArrayDeque<>(), Mode.FREEZE) : null;
@@ -388,6 +390,7 @@ final class Echo extends EchoBehaviour {
         }
         boolean jump = !climbing && ph.ground && tgt != null && sp > 0 && !want.silent && ty > pos.y() + c.jumpMinRise && ty <= pos.y() + c.jumpMaxRise && (hd < c.jumpApproach || ph.hitH) && steer;
         ph.steer = steer; ph.swimTo = tgt != null ? ty : Double.NaN;
+        ph.resize(Math.min(c.entityHeight, want.height)); // the mod resizes the hitbox with the posture (OrganismEntity.getDefaultDimensions); Nav plans crawls through 2-high gaps
         double fall = ph.tick(wx, wz, jump, climbV);
         pos = ph.pos();
         if (fall > 0) hp -= fall;
