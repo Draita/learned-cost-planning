@@ -65,4 +65,4 @@ Users: `HuntBrain` (the Echo hunter, `extends AgentBrain`), `PlayerGoap.Brain` (
 ## External dependencies
 - MOA 2019.05.0 (GPL-3.0) from Maven Central (`nz.ac.waikato.cms.moa:moa`, no transitive deps, as before). The mod jar bundles it.
 - `libs/player-predictor-1.0.0.jar`: the author's PlayerPredictor, vendored as a jar.
-- `mod/vendor/`: player-predictor-2 sources, JGOAP and Jahmm sources, vendored because the mod compiles them. The repo licence must be GPL-3 compatible.
+- `mod/vendor/`: player-predictor-2 sources, JGOAP and Jahmm sources, vendored because the mod compiles them (MIT, BSD-3-Clause, own). The repo is MIT; a distributed mod jar bundles MOA and so falls under GPL-3.0.

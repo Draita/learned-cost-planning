@@ -179,11 +179,11 @@ Every experiment is a config file plus one command, results go to `build/`, and 
 
 ## License
 
-GPL-3.0, see `LICENSE`. The mod bundles MOA, which is GPL-3.0, so the whole repo is GPL-3.0.
+MIT, see `LICENSE`. The source here contains no MOA code: Gradle downloads it at build time. The built mod jar does bundle MOA (GPL-3.0), so anyone who distributes that jar does so under GPL-3.0 terms.
 
 Dependencies:
 
 - MOA (GPL-3.0), online learners.
 - CatBoost (Apache-2.0), used for training only, from Python.
-- JGOAP and Jahmm sources, vendored under `mod/vendor` with their own licences.
+- JGOAP (MIT) and Jahmm (BSD-3-Clause) sources, vendored under `mod/vendor` with their licence files.
 - Fabric API (Apache-2.0).

@@ -20,7 +20,7 @@ sourceSets {
     }
 }
 
-// MOA (GPL-3.0, Maven Central) is packed into the jar: fine for private use, check its terms before sharing the jar.
+// MOA (GPL-3.0, Maven Central) is packed into the jar: the repo is MIT, but a distributed jar falls under GPL-3.0.
 jar { from({ configurations.runtimeClasspath.filter { it.name.startsWith('moa-') }.collect { zipTree(it) } }) { exclude 'META-INF/**' } }
 
 java {
