@@ -1,0 +1,32 @@
+{
+ "seeds": 16,
+ "seed0": 1,
+ "threads": 4,
+ "base": {
+  "player": "flee",
+  "echoes": 4,
+  "aggression": 1.0,
+  "ticks": 2400,
+  "tune": {
+   "beam": 0
+  }
+ },
+ "variants": {
+  "baseline": {},
+  "combo_28_30_14_20": {
+   "coop": "alarm,angle,byDist,together"
+  },
+  "loo_minus_alarm": {
+   "coop": "angle,byDist,together"
+  },
+  "loo_minus_angle": {
+   "coop": "alarm,byDist,together"
+  },
+  "loo_minus_byDist": {
+   "coop": "alarm,angle,together"
+  },
+  "loo_minus_together": {
+   "coop": "alarm,angle,byDist"
+  }
+ }
+}

@@ -1,0 +1,171 @@
+{
+ "seeds": 4,
+ "seed0": 1,
+ "threads": 4,
+ "base": {
+  "brain": "scripted",
+  "echoes": 4,
+  "popMax": 4,
+  "rounds": 8,
+  "width": 80,
+  "depth": 80,
+  "pillars": 12,
+  "walls": 6,
+  "dark": 0.25,
+  "territory": 40,
+  "spawnDist": 30,
+  "roundTicks": 1500,
+  "lootTicks": 300,
+  "playerDamage": 6,
+  "playerArmor": 8,
+  "personality": "mixed",
+  "gear": "sample",
+  "aggression": 1.0,
+  "tune": {
+   "beam": 0
+  },
+  "player": "fighter"
+ },
+ "variants": {
+  "baseline": {},
+  "i01_board": {
+   "coop": "board"
+  },
+  "i02_board_commsoff": {
+   "coop": "board",
+   "comms": "off"
+  },
+  "i03_cries_board": {
+   "coop": "board",
+   "comms": "silent"
+  },
+  "i05_flank": {
+   "coop": "flank"
+  },
+  "i06_cutter": {
+   "coop": "cutter"
+  },
+  "i07_ambush": {
+   "coop": "ambush"
+  },
+  "i08_watch": {
+   "coop": "watch"
+  },
+  "i09_block": {
+   "coop": "block"
+  },
+  "i10_guard": {
+   "coop": "guard"
+  },
+  "i11_reserve": {
+   "coop": "reserve"
+  },
+  "i12_finisher": {
+   "coop": "finisher"
+  },
+  "i13_decoy": {
+   "coop": "decoy"
+  },
+  "i14_byDist": {
+   "coop": "byDist"
+  },
+  "i15_byHealth": {
+   "coop": "byHealth"
+  },
+  "i16_fixed": {
+   "coop": "flank,cutter,fixed"
+  },
+  "i17_learned": {
+   "coop": "flank,cutter,ambush,learned"
+  },
+  "i18_leader": {
+   "coop": "leader,byDist"
+  },
+  "i19_swap": {
+   "coop": "swap,byDist"
+  },
+  "i20_together": {
+   "coop": "together"
+  },
+  "i21_turns": {
+   "coop": "turns"
+  },
+  "i22_ring": {
+   "coop": "ring"
+  },
+  "i23_herd": {
+   "coop": "herd"
+  },
+  "i24_unseen": {
+   "coop": "unseen"
+  },
+  "i25_search": {
+   "coop": "search"
+  },
+  "i26_rescue": {
+   "coop": "rescue"
+  },
+  "i28_alarm": {
+   "coop": "alarm"
+  },
+  "i28_alarmLive": {
+   "coop": "alarmLive,alarm"
+  },
+  "i29_three": {
+   "coop": "three"
+  },
+  "i30_angle": {
+   "coop": "angle"
+  },
+  "i31_target": {
+   "coop": "target"
+  },
+  "i32_ttl60": {
+   "coop": "ttl60"
+  },
+  "e_hcredit": {
+   "coop": "hcredit"
+  },
+  "e_urgency": {
+   "coop": "urgency"
+  },
+  "e_ucb": {
+   "coop": "flank,cutter,ambush,ucb"
+  },
+  "e_fallback": {
+   "coop": "fallback,learned,flank,cutter,ambush"
+  },
+  "e_persM": {
+   "coop": "persM"
+  },
+  "e_persA": {
+   "coop": "persA"
+  },
+  "e_persC": {
+   "coop": "persC"
+  },
+  "e_persS": {
+   "coop": "persS"
+  },
+  "e_persF": {
+   "coop": "persF"
+  },
+  "e_retreat": {
+   "coop": "retreat"
+  },
+  "x_terr600": {
+   "territoryEvery": 600
+  },
+  "x_call64": {
+   "coop": "board",
+   "coopRange": 64
+  },
+  "x_cap4": {
+   "coopCap": 4,
+   "coop": "target"
+  },
+  "x_help": {
+   "coop": "help"
+  }
+ }
+}

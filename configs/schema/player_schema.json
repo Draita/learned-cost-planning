@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "names": [
+    "nearest_echo",
+    "hp",
+    "echoes_10",
+    "dist_loot",
+    "dist_exit",
+    "stamina",
+    "has_loot",
+    "dark",
+    "in_strike",
+    "shelter_recent",
+    "barricade_recent",
+    "recent_damage",
+    "in_shelter",
+    "blocks_left",
+    "arrows_left",
+    "fire_uses_left",
+    "pearl_available",
+    "hazard_dist",
+    "in_fence_enclosure"
+  ],
+  "actions": [
+    "go_loot",
+    "grab_loot",
+    "go_exit",
+    "go_cover",
+    "engage",
+    "kite",
+    "break_los",
+    "eat_safe",
+    "dig",
+    "run_away",
+    "pillar",
+    "barricade",
+    "shoot",
+    "light_fire",
+    "pearl",
+    "fence",
+    "door"
+  ]
+}

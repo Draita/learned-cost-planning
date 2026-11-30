@@ -1,0 +1,4 @@
+{
+  "replace": false,
+  "values": ["minecraft:spawner", "minecraft:trial_spawner", "minecraft:vault", "minecraft:beacon", "minecraft:ender_chest", "minecraft:respawn_anchor"]
+}

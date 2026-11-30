@@ -1,0 +1,12 @@
+{
+  "seed": 1,
+  "generations": 8,
+  "genRounds": 10,
+  "evalRounds": 16,
+  "crossRounds": 24,
+  "finalRounds": 200,
+  "leagueP": 0.3,
+  "leagueMax": 12,
+  "threads": 8,
+  "base": { "player": "goap", "brain": "scripted", "echoes": 6, "popMax": 6, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5, "playerArmor": 0, "retrainEvery": 10, "personality": "mixed", "gear": "sample", "gearPower": 0.70, "coop": "board,alarm,help,flank,cutter" }
+}

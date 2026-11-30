@@ -1,0 +1,9 @@
+{
+  "seeds": 16,
+  "seed0": 11,
+  "threads": 16,
+  "base": { "player": "goap", "echoes": 6, "popMax": 6, "rounds": 5, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5, "playerArmor": 0, "retrainEvery": 10, "gear": "config" },
+  "variants": {
+    "train": { "personality": "mixed" }
+  }
+}

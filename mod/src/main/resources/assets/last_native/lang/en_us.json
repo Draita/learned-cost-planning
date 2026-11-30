@@ -1,0 +1,15 @@
+{
+  "entity.last_native.organism": "The Last Native",
+  "subtitles.last_native.step": "The Last Native shifts its weight",
+  "subtitles.last_native.crawl": "The Last Native drags itself across the ground",
+  "subtitles.last_native.climb": "Claws scrape stone",
+  "subtitles.last_native.land": "The Last Native lands",
+  "subtitles.last_native.jump": "The Last Native springs",
+  "subtitles.last_native.attack": "The Last Native lunges",
+  "subtitles.last_native.hurt": "The Last Native shrieks",
+  "subtitles.last_native.death": "The Last Native falls silent",
+  "subtitles.last_native.break_light": "Something strikes a block",
+  "subtitles.last_native.break_heavy": "Something smashes a barrier",
+  "subtitles.last_native.signal_a": "A low call",
+  "subtitles.last_native.signal_b": "A high call"
+}

@@ -1,0 +1,3 @@
+rootProject.name = 'echo_entity'
+// mod/ is a separate Loom build (Minecraft 1.21.1); it compiles ../core/src/main/java itself.
+include 'core', 'arena'

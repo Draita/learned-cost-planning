@@ -1,0 +1,62 @@
+{
+ "seeds": 12,
+ "seed0": 1,
+ "threads": 4,
+ "base": {
+  "brain": "scripted",
+  "echoes": 4,
+  "popMax": 4,
+  "rounds": 8,
+  "width": 80,
+  "depth": 80,
+  "pillars": 12,
+  "walls": 6,
+  "dark": 0.25,
+  "territory": 40,
+  "spawnDist": 30,
+  "roundTicks": 1500,
+  "lootTicks": 300,
+  "playerDamage": 6,
+  "playerArmor": 8,
+  "personality": "mixed",
+  "gear": "sample",
+  "aggression": 1.0,
+  "tune": {
+   "beam": 0
+  },
+  "player": "smart"
+ },
+ "variants": {
+  "baseline": {},
+  "retreat": {
+   "coop": "retreat"
+  },
+  "alarm": {
+   "coop": "alarm"
+  },
+  "combo": {
+   "coop": "alarm,angle,byDist,together"
+  },
+  "combo_retreat": {
+   "coop": "alarm,angle,byDist,together,retreat"
+  },
+  "retreat_urgency": {
+   "coop": "retreat,urgency"
+  },
+  "retreat_hcredit": {
+   "coop": "retreat,hcredit,flank,cutter,ambush"
+  },
+  "retreat_alarm": {
+   "coop": "retreat,alarm"
+  },
+  "retreat_persM": {
+   "coop": "retreat,persM"
+  },
+  "retreat_ucb": {
+   "coop": "retreat,flank,cutter,ambush,ucb"
+  },
+  "retreat_fallback": {
+   "coop": "retreat,fallback,learned,flank,cutter,ambush"
+  }
+ }
+}

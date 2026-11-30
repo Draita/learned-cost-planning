@@ -1,0 +1,3 @@
+{ "seeds": 12, "seed0": 1,
+  "base": { "player": "smart", "learner": "none", "echoes": 6, "popMax": 6, "rounds": 80, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5, "playerArmor": 0, "echoes": 3, "popMax": 8, "birthEvery": 600 },
+  "variants": { "nojudge": { "judge": false }, "judge": { "judge": true } } }

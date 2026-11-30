@@ -1,0 +1,17 @@
+{
+  "seeds": 20,
+  "seed0": 1,
+  "threads": 4,
+  "base": { "player": "goap", "echoes": 6, "popMax": 6, "rounds": 40, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5, "playerArmor": 0, "retrainEvery": 10, "gear": "config" },
+  "variants": {
+    "rule": { "player": "smart", "learner": "none" },
+    "rule_learn": { "player": "smart", "learner": "java" },
+    "goap_mixed": { "personality": "mixed" },
+    "goap_fighter": { "personality": "fighter" },
+    "goap_survivor": { "personality": "survivor" },
+    "goap_looter": { "personality": "looter" },
+    "goap_turtle": { "personality": "turtle" },
+    "goap_noescape": { "personality": "mixed", "escape": false },
+    "goap_league": { "personality": "mixed", "league": true }
+  }
+}

@@ -1,0 +1,107 @@
+package lastnative.arena;
+
+import static lastnative.arena.PlayerGoap.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.*;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** PlayerGoap v2 (playerV2): shelter as planner actions, learned weights, backdated credit. v1 stays the default. */
+@Tag("arena")
+class PlayerGoapV2Test {
+    private static Arena arena(String over) {
+        JsonObject o = JsonParser.parseString("{\"player\":\"goap\",\"terrain\":\"flat\",\"echoes\":2,\"brain\":\"scripted\",\"pillars\":0,\"width\":64,\"depth\":64,\"spawnDist\":20,\"tune\":{\"beam\":0}," + over + "}").getAsJsonObject();
+        return new Arena(ArenaConfig.of(new JsonObject(), o, "t"), null);
+    }
+
+    private static double[] costs() { double[] c = new double[12]; Arrays.fill(c, 5); return c; }
+
+    private static String first(int facts, double[] cs) {
+        double[] pr = new double[4]; pr[2] = 30;
+        var plan = plan2(facts, pr, cs);
+        return plan == null || plan.steps().isEmpty() ? null : plan.steps().get(0).name();
+    }
+
+    @Test void v1IsTheDefault() {
+        assertFalse(new ArenaConfig().playerV2);
+        Arena a = arena("\"ticks\":10");
+        assertEquals(ACTS.size(), a.players.get(0).gp.mixA.length);
+        for (double x : a.players.get(0).gp.wt) assertEquals(1.0, x);
+    }
+
+    @Test void shelterActionsNeedTheirRealPreconditions() {
+        int base = L | TS | SU; // surrounded: only shelter / run / cover can reach SURVIVE
+        double[] cs = costs(); cs[RUN] = cs[COVER] = cs[BREAK] = cs[ENGAGE] = 1000;
+        assertEquals("barricade", first(base | BL2, cs));
+        cs[PIL2] = 1; assertNotEquals("pillar", first(base | BL3, cs), "pillar needs 4 blocks");
+        assertEquals("pillar", first(base | BL2 | BL3 | BL4, cs));
+        cs[SHELTER] = .5; cs[PIL2] = 5;
+        assertNotEquals("dig", first(base | BL2 | BL3 | BL4, cs), "dig needs to stand on stone");
+        assertEquals("dig", first(base | BL2 | BL3 | BL4 | ST, cs));
+        assertNotEquals("dig", first(base | TC | BL2 | BL3 | BL4 | ST, cs), "dig is out with an Echo on top of me");
+    }
+
+    @Test void v2RoundsPlanAndExposeLearnerFeatures() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true");
+        PlayerGoap gp = a.players.get(0).gp;
+        assertEquals(ACTS2.size(), gp.mixA.length);
+        assertEquals(MF2, gp.macroX(5).length);
+        assertEquals(0f, gp.macroX(5)[8], "no echo in strike range at the start");
+    }
+
+    @Test void damageIsAlsoCreditedToTheDecisionBeforeContact() {
+        long[] at = {0, 40, 80};
+        int[] act = {0, 0, 0};
+        double[] base = new double[12];
+        // hit at tick 90 only: the decision at 0 sees it discounted over 90 ticks; the backdated event at 30 gives it more
+        double[] plain = returns(at, new long[] {90}, new double[] {-1}, .985);
+        double[] back = returns(at, new long[] {30, 90}, new double[] {-.5, -1}, .985);
+        assertTrue(back[0] < plain[0] - .4, "early decision gets the pre-contact blame");
+        assertEquals(plain[2], back[2], 1e-12, "decisions after contact are unaffected");
+        assertTrue(label(act, at, new long[] {30, 90}, new double[] {-.5, -1}, .985, base)[0] == false);
+    }
+
+    @Test void weightsMoveAlongThePerturbationWhenTheRoundBeatsTheMean() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true,\"pTuneSigma\":.2,\"pTuneLr\":.1");
+        PlayerGoap gp = a.players.get(0).gp;
+        assertNotNull(gp.eps);
+        Brain b = gp.br;
+        b.rs[0] = 0; b.rs[1] = 4; b.rs[2] = 5;
+        double[] before = b.theta.clone();
+        gp.roundR = 6; // z = 3 (clamped)
+        gp.tuneWeights();
+        for (int i = 0; i < TH_N; i++) if (gp.eps[i] != 0) assertEquals(Math.signum(gp.eps[i]), Math.signum(b.theta[i] - before[i]), "weight " + i);
+        double[] mid = b.theta.clone();
+        gp.roundR = -6;
+        b.rs[0] = 0; b.rs[1] = 4;
+        gp.tuneWeights();
+        for (int i = 0; i < TH_N; i++) if (gp.eps[i] != 0) assertTrue(Math.signum(gp.eps[i]) * (b.theta[i] - mid[i]) < 0, "weight " + i + " should move against eps");
+        var s = b.snapshot(); b.theta[0] = .9; b.restore(s);
+        assertEquals(s.th()[0], b.theta[0]);
+    }
+
+    @Test void barricadeDoesNotForceARunInV2() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true,\"personality\":\"turtle\"");
+        PlayerGoap gp = a.players.get(0).gp;
+        gp.shMode = BARR; gp.shPhase = 0;
+        a.echoes.get(0).pos = a.players.get(0).pos.add(3, 0, 0); gp.know(a.echoes.get(0), 0);
+        for (long t = 1; t < 30 && gp.shMode >= 0; t++) a.players.get(0).tick(t);
+        assertEquals(-1, gp.forced);
+    }
+
+    @Test void unfinishedShelterGoesThroughThePlannerInV2ButAbortsInV1() {
+        for (boolean v2 : new boolean[] {false, true}) {
+            Arena a = arena("\"ticks\":10,\"playerV2\":" + v2 + ",\"personality\":\"turtle\"");
+            Player p = a.players.get(0); PlayerGoap gp = p.gp;
+            gp.shMode = BARR; gp.shPhase = 0; gp.cur = SHELTER;
+            a.echoes.get(0).pos = p.pos.add(2, 0, 0);
+            p.tick(1);
+            int decisions = Arrays.stream(gp.mixA).sum();
+            if (v2) { assertTrue(gp.shDecideAt > 0, "no decision at the trigger"); assertTrue(decisions >= 1); }
+            else { assertEquals(0L, gp.shDecideAt); assertTrue(gp.shMode < 0, "v1 must still abort the unfinished shelter"); }
+        }
+    }
+}

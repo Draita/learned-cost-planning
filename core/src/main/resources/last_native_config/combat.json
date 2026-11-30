@@ -1,0 +1,19 @@
+{
+  "health": 30.0,
+  "damage": 4.0,
+  "reach": 3.2,
+  "attackWindup": 9.0,
+  "attackRecovery": 14.0,
+  "breakRate": 1.0,
+  "attackStartFraction": 0.95,
+  "hitReachSlack": 0.8,
+  "attackKnockback": 1.0,
+  "knockbackResistance": 0.6,
+  "baseMoveSpeed": 0.3,
+  "hurtStaggerTicks": 6.0,
+  "strongHardness": 20.0,
+  "strongBreakSeconds": 240.0,
+  "minBreakSeconds": 0.1,
+  "toolBreakFactor": 5.0,
+  "handBreakFactor": 1.5
+}

@@ -1,0 +1,46 @@
+{
+ "seeds": 20,
+ "seed0": 1,
+ "threads": 8,
+ "base": {
+  "player": "goap",
+  "brain": "scripted",
+  "echoes": 6,
+  "popMax": 6,
+  "rounds": 40,
+  "width": 160,
+  "depth": 160,
+  "pillars": 30,
+  "walls": 14,
+  "dark": 0.25,
+  "territory": 64,
+  "spawnDist": 50,
+  "roundTicks": 3000,
+  "lootTicks": 300,
+  "playerDamage": 5,
+  "playerArmor": 0,
+  "retrainEvery": 10,
+  "personality": "mixed",
+  "gear": "progress"
+ },
+ "variants": {
+  "gp000": {
+   "gearPower": 0
+  },
+  "gp025": {
+   "gearPower": 0.25
+  },
+  "gp050": {
+   "gearPower": 0.5
+  },
+  "gp075": {
+   "gearPower": 0.75
+  },
+  "gp100": {
+   "gearPower": 1.0
+  },
+  "gp150": {
+   "gearPower": 1.5
+  }
+ }
+}

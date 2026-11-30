@@ -1,0 +1,61 @@
+{
+ "seeds": 10,
+ "seed0": 1,
+ "threads": 8,
+ "base": {
+  "player": "goap",
+  "brain": "scripted",
+  "echoes": 6,
+  "popMax": 6,
+  "rounds": 20,
+  "width": 160,
+  "depth": 160,
+  "pillars": 30,
+  "walls": 14,
+  "dark": 0.25,
+  "territory": 64,
+  "spawnDist": 50,
+  "roundTicks": 3000,
+  "lootTicks": 300,
+  "playerDamage": 5,
+  "playerArmor": 0,
+  "retrainEvery": 10,
+  "personality": "base",
+  "gear": "sample",
+  "baseLeave": false
+ },
+ "variants": {
+  "stay": {
+   "baseFight": false
+  },
+  "stay_fight": {
+   "baseFight": true
+  },
+  "trip": {
+   "baseLeave": true,
+   "baseFight": true
+  },
+  "trip_nofight": {
+   "baseLeave": true,
+   "baseFight": false
+  },
+  "two_stay": {
+   "baseTwo": true,
+   "baseFight": true
+  },
+  "two_trip": {
+   "baseTwo": true,
+   "baseLeave": true,
+   "baseFight": true
+  },
+  "logoff_stay": {
+   "baseLogoff": 600,
+   "baseFight": true
+  },
+  "logoff_trip": {
+   "baseLogoff": 600,
+   "baseLeave": true,
+   "baseFight": true
+  }
+ }
+}

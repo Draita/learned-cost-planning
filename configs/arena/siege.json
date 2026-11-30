@@ -1,0 +1,67 @@
+{
+ "seeds": 8,
+ "seed0": 1,
+ "threads": 4,
+ "base": {
+  "player": "goap",
+  "brain": "scripted",
+  "personality": "base",
+  "gear": "netherite",
+  "gearPower": 0.7,
+  "baseLeave": true,
+  "baseFight": true,
+  "width": 160,
+  "depth": 160,
+  "pillars": 20,
+  "walls": 8,
+  "dark": 0.15,
+  "territories": 3,
+  "nestSpacing": 55,
+  "echoes": 4,
+  "popMax": 4,
+  "territory": 64,
+  "helpRange": 150,
+  "spawnDist": 72,
+  "ticks": 3000,
+  "lootTicks": 300,
+  "playerDamage": 5,
+  "playerArmor": 0,
+  "siege": "base"
+ },
+ "variants": {
+  "blind": {
+   "siege": "base"
+  },
+  "else_only": {
+   "siege": "detect",
+   "siegeWorth": 1
+  },
+  "alone": {
+   "siege": "detect"
+  },
+  "ally": {
+   "siege": "detect,offer"
+  },
+  "ally_rally": {
+   "siege": "detect,offer,rally"
+  },
+  "ally_rally_tactics": {
+   "siege": "detect,offer,rally,tactics"
+  },
+  "ally_rally_tactics_war": {
+   "siege": "detect,offer,rally,tactics,war"
+  },
+  "stay_blind": {
+   "siege": "base",
+   "baseLeave": false
+  },
+  "stay_alone": {
+   "siege": "detect",
+   "baseLeave": false
+  },
+  "stay_ally_rally_tactics": {
+   "siege": "detect,offer,rally,tactics",
+   "baseLeave": false
+  }
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "seeds": 4,
+ "seed0": 1,
+ "threads": 4,
+ "base": {
+  "brain": "scripted",
+  "echoes": 4,
+  "popMax": 4,
+  "rounds": 8,
+  "width": 80,
+  "depth": 80,
+  "pillars": 12,
+  "walls": 6,
+  "dark": 0.25,
+  "territory": 40,
+  "spawnDist": 30,
+  "roundTicks": 1500,
+  "lootTicks": 300,
+  "playerDamage": 6,
+  "playerArmor": 8,
+  "personality": "mixed",
+  "gear": "sample",
+  "aggression": 1.0,
+  "tune": {
+   "beam": 0
+  },
+  "player": "wander"
+ },
+ "variants": {
+  "baseline": {},
+  "combo_28_30_14_20": {
+   "coop": "alarm,angle,byDist,together"
+  },
+  "loo_minus_alarm": {
+   "coop": "angle,byDist,together"
+  },
+  "loo_minus_angle": {
+   "coop": "alarm,byDist,together"
+  },
+  "loo_minus_byDist": {
+   "coop": "alarm,angle,together"
+  },
+  "loo_minus_together": {
+   "coop": "alarm,angle,byDist"
+  }
+ }
+}

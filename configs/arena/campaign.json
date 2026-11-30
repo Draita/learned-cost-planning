@@ -1,0 +1,11 @@
+{
+  "seeds": 10,
+  "seed0": 1,
+  "base": { "player": "smart", "echoes": 6, "popMax": 6, "rounds": 30, "width": 160, "depth": 160, "pillars": 30, "walls": 14, "dark": 0.25, "territory": 64, "spawnDist": 50, "roundTicks": 3000, "lootTicks": 300, "playerDamage": 5 },
+  "variants": {
+    "arm4": { "playerArmor": 4 },
+    "arm0": { "playerArmor": 0 },
+    "arm0-8": { "playerArmor": 0, "echoes": 8, "popMax": 8 },
+    "arm0-dark0": { "playerArmor": 0, "dark": 0 }
+  }
+}

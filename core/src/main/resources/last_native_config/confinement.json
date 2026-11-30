@@ -1,0 +1,24 @@
+{
+  "confinementAversion": 1.3,
+  "confinementCost": 5.0,
+  "confinementStepScale": 0.3,
+  "confinementParams": {
+    "confFall": 0.3,
+    "confRise": 1.5,
+    "confinedOff": 0.25,
+    "confinedOn": 0.6,
+    "featExitsCap": 3.0,
+    "featSeverityBuckets": 4.0,
+    "featTagRange": 8.0,
+    "jumpBonus": 0.3,
+    "openSeverityShare": 0.4,
+    "sealedFloor": 0.8,
+    "sealedSeverity": 0.9,
+    "severityJump": 0.3,
+    "spaceMoveRange": 2.5,
+    "spaceRecheckIntervals": 5.0,
+    "stuckBonus": 0.4,
+    "stuckDecay": 0.5,
+    "stuckTicks": 60.0
+  }
+}

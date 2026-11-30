@@ -1,0 +1,13 @@
+{
+  "seeds": 200,
+  "seed0": 1,
+  "threads": 0,
+  "base": { "player": "fighter", "echoes": 4, "ticks": 6000 },
+  "variants": {
+    "baseline": {},
+    "pressure-off": { "pressure": false },
+    "dice-always": { "dice": "always" },
+    "learners-off": { "learning": "off" },
+    "comms-off": { "comms": "off" }
+  }
+}

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Last Native GOAP</title>
+<style>
+body{font:14px system-ui,sans-serif;background:#15171c;color:#dde;margin:0;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+section{background:#1f2229;border-radius:6px;padding:10px;min-width:0}
+h2{font-size:12px;margin:0 0 6px;color:#9ab;text-transform:uppercase;letter-spacing:.05em}
+table{width:100%;border-collapse:collapse}td{padding:2px 6px;border-bottom:1px solid #2c303a;vertical-align:top}td:first-child{color:#889;width:40%}
+.good{color:#6d6;font-weight:600}.bad{color:#f66;font-weight:600}.na{color:#999}
+canvas{width:100%;height:320px;background:#101216;border-radius:4px}
+ol{margin:0;padding-left:20px;font:12px monospace}
+.wide{grid-column:1/-1}
+</style></head><body>
+<section><h2>Now</h2><table id="now"></table></section>
+<section><h2>Map, top down</h2><canvas id="map" width="480" height="320"></canvas></section>
+<section><h2>Beliefs</h2><table id="beliefs"></table></section>
+<section><h2>Scorecard</h2><table id="score"></table></section>
+<section><h2>Memory</h2><table id="memory"></table></section>
+<section class="wide"><h2>Good / Bad</h2><table id="verdicts"></table></section>
+<section class="wide"><h2>Plan history</h2><ol id="changes"></ol></section>
+<section><h2>All Echoes</h2><table id="totals"></table></section>
+<section><h2>Learning: calibration and support</h2><table id="learning"></table></section>
+<section class="wide"><h2>Curves: Brier (hunter green, director orange), damage dealt (red) and taken (blue), detections (grey), MSPT (white)</h2><canvas id="curve" width="960" height="320"></canvas></section>
+<section class="wide"><h2>Latest vetoes</h2><ol id="vetoes"></ol></section>
+<script>
+const $ = id => document.getElementById(id);
+const f = (v, d = 1) => typeof v === 'number' ? v.toFixed(d) : '-';
+const at = p => p ? `${f(p.x)}, ${f(p.y)}, ${f(p.z)}` : '-';
+const pct = (a, b) => `${f(100 * a / Math.max(1, b))}%`;
+function row(tbl, k, v, cls) {
+  const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
+  a.textContent = k; b.textContent = v; if (cls) b.className = cls;
+  tr.append(a, b); tbl.append(tr);
+}
+function verdicts(d) {
+  const s = d.scorecard, out = [];
+  const put = (name, enough, good, reason) => out.push({ name, good: enough ? good : null, reason: enough ? reason : 'not enough data' });
+  put('Plan time', s.calls >= 10, s.planMsMean < 10, `mean ${f(s.planMsMean)} ms, good under 10`);
+  put('Seen by player', s.nearTicks >= 200, s.seenTicks / Math.max(1, s.nearTicks) < .15, `${pct(s.seenTicks, s.nearTicks)} of near ticks in view, good under 15%`);
+  put('Intercepts', s.encounters >= 5, s.intercepts > 0, `${s.intercepts} of ${s.encounters} encounters, bad at 0 after 5`);
+  return out;
+}
+function render(d) {
+  const now = $('now'); now.replaceChildren();
+  row(now, 'Mode', `${d.mode}${d.active ? ' (active)' : ' (idle)'}, debug ${d.debug ? 'on' : 'off'}`);
+  if (!d.body) row(now, 'Creature', 'no body, summon it in game');
+  else {
+    row(now, 'Creature', at(d.body) + `, health ${f(d.health)}`);
+    row(now, 'Stress / aggression / curiosity', [d.stress, d.aggression, d.curiosity].map(v => f(v, 2)).join(' / '));
+    row(now, 'Menace / lie low', `${f(d.menace, 2)} / ${d.lieLow ? 'yes' : 'no'}`);
+    row(now, 'Goal', d.goal || 'none');
+    row(now, 'Steps', d.steps.length ? d.steps.join(' > ') : 'none');
+    row(now, 'Current step', `${d.step} of ${d.steps.length}`);
+    row(now, 'Model granted', d.modelGranted ? 'yes' : 'no');
+    row(now, 'Last seen', d.lastSeen ? at(d.lastSeen) : 'not seen');
+    row(now, 'Director goal', d.directorGoal || 'off');
+    row(now, 'Director order', d.directorOrder || 'off');
+    row(now, 'Creature target', d.target ? at(d.target) : 'none');
+    row(now, 'Heard position / noise', `${d.heard ? at(d.heard) : 'none'} / ${f(d.noise, 2)}`);
+  }
+  const bel = $('beliefs'); bel.replaceChildren();
+  for (const b of d.beliefs || []) row(bel, b.source, `${at(b)}, p ${f(b.p, 2)}, in ${f(b.seconds)} s`);
+  if (!(d.beliefs || []).length) row(bel, 'none', '-');
+  const s = d.scorecard, sc = $('score'); sc.replaceChildren();
+  row(sc, 'Encounters / intercepts', `${s.encounters} / ${s.intercepts}`);
+  row(sc, 'Seen by player', pct(s.seenTicks, s.nearTicks));
+  row(sc, 'Strike openings / hits', `${s.openings} / ${s.hits}`);
+  row(sc, 'Attacks seen / missed', `${s.attacksSeen} / ${s.attacksMissed}`);
+  row(sc, 'Failed steps', `${s.failedSteps}`);
+  row(sc, 'Plan ms mean / max', `${f(s.planMsMean, 2)} / ${f(s.planMsMax, 2)}`);
+  row(sc, 'Idle / bounded', `${f(s.idlePct)}% / ${f(s.boundedPct)}%`);
+  const mm = d.memory || {}, mt = $('memory'); mt.replaceChildren();
+  row(mt, 'Memory', mm.on ? 'on' : 'off, not recording');
+  row(mt, 'Look rhythm', mm.regular ? `every ${f(mm.meanSeconds)} s (spread ${f(mm.devSeconds)} s), ${mm.dueNow ? 'check due' : `last ${f(mm.sinceSeconds)} s ago`}` : `not regular yet (${f(mm.checks)} of 5 samples)`);
+  row(mt, 'Noticed places', `${mm.places || 0}`);
+  row(mt, 'Best / worst strategy', `${mm.best || 'none'} / ${mm.worst || 'none'}`);
+  row(mt, 'Last 5 attempts', (mm.last || []).join(', ') || 'none');
+  row(mt, 'Cooling down', (mm.cooling || []).map(c => `${c.key} ${f(c.seconds, 0)} s`).join(', ') || 'none');
+  for (const k of mm.moves || []) row(mt, k.kind, `success ${f(100 * k.success, 0)}% over ${f(k.n)}, factor ${f(k.factor, 2)}`);
+  const vt = $('verdicts'); vt.replaceChildren();
+  for (const v of verdicts(d)) {
+    const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'), c = document.createElement('td');
+    a.textContent = v.name;
+    b.textContent = v.good === null ? 'not enough data' : v.good ? 'GOOD' : 'BAD';
+    b.className = v.good === null ? 'na' : v.good ? 'good' : 'bad';
+    c.textContent = v.reason;
+    tr.append(a, b, c); vt.append(tr);
+  }
+  const ch = $('changes'); ch.replaceChildren();
+  for (const c of d.changes || []) { const li = document.createElement('li'); li.textContent = c; ch.append(li); }
+  drawMap(d);
+  echoes(d.echoes);
+}
+function echoes(e) {
+  if (!e) return;
+  const t = $('totals'); t.replaceChildren();
+  for (const [k, v] of Object.entries(e.totals)) row(t, k, f(v, Number.isInteger(v) ? 0 : 1));
+  const l = $('learning'); l.replaceChildren();
+  for (const [name, m] of Object.entries(e.learning)) {
+    row(l, name, `${m.mode}, ${m.outcomes} outcomes${m.fallback ? ', fallback to rates' : ''}`);
+    if (m.scored) row(l, `${name} calibration`, `Brier ${f(m.brier, 3)} (rate table ${f(m.rateBrier, 3)}), log loss ${f(m.logLoss, 3)} (${f(m.rateLogLoss, 3)}), n ${m.scored}`);
+    for (const [arm, text] of Object.entries(m.support)) row(l, `${name} ${arm}`, text);
+  }
+  const vt = $('vetoes'); vt.replaceChildren();
+  for (const v of e.vetoes) { const li = document.createElement('li'); li.textContent = v; vt.append(li); }
+  const c = $('curve'), g = c.getContext('2d'), W = c.width, H = c.height, pts = e.curve;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#889'; g.font = '11px monospace';
+  if (pts.length < 2) { g.fillText('one point every 30 s', 8, H - 8); return; }
+  const lines = [['hunterBrier', '#5c5'], ['directorBrier', '#fa4'], ['damageDealt', '#f66'], ['damageTaken', '#4cf'], ['detections', '#999'], ['mspt', '#fff']];
+  lines.forEach(([key, color], n) => {
+    const max = Math.max(1e-9, ...pts.map(p => p[key]));
+    g.strokeStyle = color; g.beginPath();
+    pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](i * (W - 1) / (pts.length - 1), H - 20 - p[key] / max * (H - 40)));
+    g.stroke();
+    g.fillStyle = color; g.fillText(`${key} max ${f(max, 2)}`, 8 + n * 155, 12);
+  });
+}
+function drawMap(d) {
+  const c = $('map'), g = c.getContext('2d'), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  if (!d.body) return;
+  const cx = d.body.x, cz = d.body.z;
+  const pts = [...(d.players || []), ...(d.beliefs || []), ...(d.lastSeen ? [d.lastSeen] : []), ...(d.target ? [d.target] : []), ...(d.heard ? [d.heard] : [])];
+  let R = 12;
+  for (const p of pts) R = Math.max(R, Math.hypot(p.x - cx, p.z - cz) + 2);
+  const k = (Math.min(W, H) / 2 - 12) / R;
+  const sx = p => W / 2 + (p.x - cx) * k, sz = p => H / 2 + (p.z - cz) * k;
+  g.strokeStyle = '#2c303a'; g.strokeRect(W / 2 - R * k, H / 2 - R * k, 2 * R * k, 2 * R * k);
+  for (const b of d.beliefs || []) { g.fillStyle = `rgba(120,180,255,${Math.max(.15, b.p)})`; g.beginPath(); g.arc(sx(b), sz(b), 4, 0, 7); g.fill(); }
+  if (d.heard) { g.strokeStyle = '#fa4'; g.lineWidth = 2; g.beginPath(); g.arc(sx(d.heard), sz(d.heard), 7, 0, 7); g.stroke(); }
+  if (d.target) { g.fillStyle = '#fa4'; g.beginPath(); g.arc(sx(d.target), sz(d.target), 3, 0, 7); g.fill(); }
+  if (d.lastSeen) { g.strokeStyle = '#ccc'; g.beginPath(); g.moveTo(sx(d.lastSeen) - 5, sz(d.lastSeen) - 5); g.lineTo(sx(d.lastSeen) + 5, sz(d.lastSeen) + 5); g.moveTo(sx(d.lastSeen) + 5, sz(d.lastSeen) - 5); g.lineTo(sx(d.lastSeen) - 5, sz(d.lastSeen) + 5); g.stroke(); }
+  g.fillStyle = '#5c5'; g.beginPath(); g.arc(sx(d.body), sz(d.body), 6, 0, 7); g.fill();
+  g.fillStyle = '#4cf'; for (const p of d.players || []) g.fillRect(sx(p) - 5, sz(p) - 5, 10, 10);
+  g.fillStyle = '#889'; g.font = '11px monospace'; g.fillText(`radius ${f(R, 0)} blocks`, 8, H - 8);
+}
+async function poll() {
+  try { render(await (await fetch('/data', { cache: 'no-store' })).json()); }
+  catch (e) { $('now').replaceChildren(); row($('now'), 'Error', 'no data from the server'); }
+  setTimeout(poll, 500);
+}
+poll();
+</script></body></html>

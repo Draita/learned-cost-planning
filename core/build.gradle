@@ -1,0 +1,8 @@
+// core: planner, learners, agent base and the Echo pack agent. Plain Java 21, no Minecraft. Also compiled into the mod (mod/build.gradle).
+dependencies {
+    api 'com.google.code.gson:gson:2.11.0'                            // Config reads JSON at runtime
+    api files('../libs/player-predictor-1.0.0.jar')                  // the author's PlayerPredictor (original), vendored in libs/
+    api('nz.ac.waikato.cms.moa:moa:2019.05.0') { transitive = false } // MOA (GPL-3.0), online learning
+}
+
+// config/*.json ships on the classpath under last_native_config/ (already laid out in src/main/resources/last_native_config).

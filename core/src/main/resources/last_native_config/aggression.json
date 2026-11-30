@@ -1,0 +1,24 @@
+{
+  "threatSensitivity": 1.0,
+  "stressGain": 1.0,
+  "stressDecay": 0.012,
+  "aggressionDecay": 0.05,
+  "retaliateStress": 0.6,
+  "aggressionParams": {
+    "calmConfine": 0.25,
+    "calmStress": 0.2,
+    "farShare": 0.8,
+    "giveUpHp": 0.5,
+    "kBlocked": 0.1,
+    "kBlockedConfine": 0.4,
+    "kConfine": 0.25,
+    "kHurt": 0.3,
+    "kPain": 0.2,
+    "kStartle": 0.1,
+    "kStress": 0.35,
+    "postTicks": 400.0,
+    "threatGoneBelief": 0.3
+  },
+  "huntStartleRange": 3,
+  "huntSightRange": 120
+}

@@ -1,0 +1,50 @@
+{
+  "step": {
+    "subtitle": "subtitles.last_native.step",
+    "sounds": [{ "name": "minecraft:block.stone.step", "type": "event" }]
+  },
+  "crawl": {
+    "subtitle": "subtitles.last_native.crawl",
+    "sounds": [{ "name": "minecraft:block.gravel.step", "type": "event" }]
+  },
+  "climb": {
+    "subtitle": "subtitles.last_native.climb",
+    "sounds": [{ "name": "minecraft:block.stone.hit", "type": "event" }]
+  },
+  "land": {
+    "subtitle": "subtitles.last_native.land",
+    "sounds": [{ "name": "minecraft:entity.generic.small_fall", "type": "event" }]
+  },
+  "jump": {
+    "subtitle": "subtitles.last_native.jump",
+    "sounds": [{ "name": "minecraft:entity.spider.step", "type": "event" }]
+  },
+  "attack": {
+    "subtitle": "subtitles.last_native.attack",
+    "sounds": [{ "name": "minecraft:entity.player.attack.strong", "type": "event" }]
+  },
+  "hurt": {
+    "subtitle": "subtitles.last_native.hurt",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event" }]
+  },
+  "death": {
+    "subtitle": "subtitles.last_native.death",
+    "sounds": [{ "name": "minecraft:entity.generic.death", "type": "event" }]
+  },
+  "break_light": {
+    "subtitle": "subtitles.last_native.break_light",
+    "sounds": [{ "name": "minecraft:block.wood.break", "type": "event" }]
+  },
+  "break_heavy": {
+    "subtitle": "subtitles.last_native.break_heavy",
+    "sounds": [{ "name": "minecraft:block.stone.break", "type": "event" }]
+  },
+  "signal_a": {
+    "subtitle": "subtitles.last_native.signal_a",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 0.6 }]
+  },
+  "signal_b": {
+    "subtitle": "subtitles.last_native.signal_b",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 1.4 }]
+  }
+}

@@ -1,0 +1,28 @@
+// Shared setup for the plain-Java subprojects (core, arena). Minecraft code lives only in mod/ (its own Loom build).
+subprojects {
+    apply plugin: 'java-library'
+    group = 'lastnative'
+    version = '0.1.0'
+
+    repositories { mavenCentral() }
+
+    java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 21
+    }
+
+    dependencies {
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        workingDir = rootProject.projectDir   // tests read configs/schema/*.json by repo-relative path
+        // Arena defaults to the mod's live planner limits (8 ms search, 10 ms/tick); tests lift them so seeded runs stay deterministic
+        systemProperty 'arena.planNanos', '1000000000000'
+        systemProperty 'arena.planBudget', '0'
+    }
+}

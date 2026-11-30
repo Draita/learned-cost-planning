@@ -1,0 +1,1368 @@
+{
+  "version": 1,
+  "conditions": {},
+  "parameters": {
+    "acoustics.absorbBy": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "acoustics.attackNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "source level",
+      "optimize": false
+    },
+    "acoustics.attenuation": {
+      "lo": 0.005,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "acoustics.attenuationExponent": {
+      "lo": 1.0,
+      "hi": 2.0,
+      "unit": "exponent",
+      "optimize": true
+    },
+    "acoustics.audibleOffset": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "ratio",
+      "optimize": true
+    },
+    "acoustics.audibleSpan": {
+      "lo": 0.5,
+      "hi": 10.0,
+      "unit": "ratio",
+      "optimize": true
+    },
+    "acoustics.breakHeavyNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.breakLightNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.climbFastNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.detourSide": {
+      "lo": 1.0,
+      "hi": 20.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "acoustics.detourUp": {
+      "lo": 1.0,
+      "hi": 20.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "acoustics.detourWide": {
+      "lo": 2.0,
+      "hi": 40.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "acoustics.diffractionLoss": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "acoustics.fastStepVolumeCap": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "volume",
+      "optimize": false
+    },
+    "acoustics.hurriedCrawlNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.jumpNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.landNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.landSpeedMax": {
+      "lo": 0.5,
+      "hi": 3.0,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "acoustics.landSpeedMin": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "acoustics.landSpeedThreshold": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "acoustics.loudBy": {
+      "lo": 0.1,
+      "hi": 2.0,
+      "unit": "factor",
+      "optimize": true
+    },
+    "acoustics.masking": {
+      "lo": 0.005,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "acoustics.occlusion": {
+      "lo": 0.005,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "acoustics.occlusionGain": {
+      "lo": 0.0,
+      "hi": 16.0,
+      "unit": "x",
+      "optimize": true
+    },
+    "acoustics.pitchBase": {
+      "lo": 0.5,
+      "hi": 1.5,
+      "unit": "pitch",
+      "optimize": false
+    },
+    "acoustics.pitchSpread": {
+      "lo": 0.0,
+      "hi": 0.5,
+      "unit": "pitch",
+      "optimize": false
+    },
+    "acoustics.playbackBase": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "volume",
+      "optimize": false
+    },
+    "acoustics.playbackGain": {
+      "lo": 0.5,
+      "hi": 4.0,
+      "unit": "volume per level",
+      "optimize": false
+    },
+    "acoustics.playbackMax": {
+      "lo": 1.0,
+      "hi": 4.0,
+      "unit": "volume",
+      "optimize": false
+    },
+    "acoustics.playbackMin": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "volume",
+      "optimize": false
+    },
+    "acoustics.runNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "acoustics.stepVolumeCap": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "volume",
+      "optimize": false
+    },
+    "acoustics.walkNoise": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "aggression.aggressionDecay": {
+      "lo": 0.0001,
+      "hi": 0.2,
+      "unit": "per second",
+      "optimize": true
+    },
+    "aggression.aggressionParams": {
+      "lo": 0.0,
+      "hi": 1000.0,
+      "unit": "coef",
+      "optimize": true
+    },
+    "aggression.huntSightRange": {
+      "lo": 24.0,
+      "hi": 120.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "aggression.huntStartleRange": {
+      "lo": 1.0,
+      "hi": 6.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "aggression.retaliateStress": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": false
+    },
+    "aggression.stressDecay": {
+      "lo": 0.0001,
+      "hi": 0.2,
+      "unit": "per second",
+      "optimize": true
+    },
+    "aggression.stressGain": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "aggression.threatSensitivity": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "animation.airTicksForAirClip": {
+      "lo": 1.0,
+      "hi": 10.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.animMovingSpeed": {
+      "lo": 0.01,
+      "hi": 1.0,
+      "unit": "blocks per second",
+      "optimize": false
+    },
+    "animation.animSpeedMax": {
+      "lo": 1.0,
+      "hi": 5.0,
+      "unit": "ratio",
+      "optimize": false
+    },
+    "animation.animSpeedMin": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "ratio",
+      "optimize": false
+    },
+    "animation.bodyCells": {
+      "lo": 2.0,
+      "hi": 4.0,
+      "unit": "cells",
+      "optimize": false
+    },
+    "animation.bodyWidth": {
+      "lo": 0.4,
+      "hi": 2.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "animation.deathTicks": {
+      "lo": 20.0,
+      "hi": 200.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.entityHeight": {
+      "lo": 2.0,
+      "hi": 4.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "animation.eyeHeightRatio": {
+      "lo": 0.5,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": false
+    },
+    "animation.faceTurnRate": {
+      "lo": 5.0,
+      "hi": 90.0,
+      "unit": "degrees per tick",
+      "optimize": false
+    },
+    "animation.headPitchLimit": {
+      "lo": 10.0,
+      "hi": 90.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.headTurnRate": {
+      "lo": 5.0,
+      "hi": 90.0,
+      "unit": "degrees per tick",
+      "optimize": false
+    },
+    "animation.headYawLimit": {
+      "lo": 20.0,
+      "hi": 90.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.jumpTakeoffTicks": {
+      "lo": 1.0,
+      "hi": 10.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.landTicks": {
+      "lo": 1.0,
+      "hi": 20.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.locoRefSpeed": {
+      "lo": 0.1,
+      "hi": 10.0,
+      "unit": "blocks per second",
+      "optimize": false
+    },
+    "animation.modelHeadPitchLimit": {
+      "lo": 10.0,
+      "hi": 90.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.modelHeadYawLimit": {
+      "lo": 10.0,
+      "hi": 90.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.recoilTicks": {
+      "lo": 1.0,
+      "hi": 10.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.shadowRadius": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "animation.slopeDeadband": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.slopeMaxDegrees": {
+      "lo": 5.0,
+      "hi": 45.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "animation.slopeMinMove": {
+      "lo": 0.001,
+      "hi": 0.2,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "animation.slopeScale": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "factor",
+      "optimize": false
+    },
+    "animation.slopeSmoothing": {
+      "lo": 0.01,
+      "hi": 1.0,
+      "unit": "factor per frame",
+      "optimize": false
+    },
+    "animation.strideLength": {
+      "lo": 0.3,
+      "hi": 4.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "animation.transitionTicks": {
+      "lo": 0.0,
+      "hi": 20.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "animation.walkTurnRate": {
+      "lo": 5.0,
+      "hi": 90.0,
+      "unit": "degrees per tick",
+      "optimize": false
+    },
+    "animation.wallOffset": {
+      "lo": 0.0,
+      "hi": 0.5,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "animation.wallPush": {
+      "lo": 0.0,
+      "hi": 0.2,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "combat.attackKnockback": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "attribute",
+      "optimize": false
+    },
+    "combat.attackRecovery": {
+      "lo": 4.0,
+      "hi": 60.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "combat.attackStartFraction": {
+      "lo": 0.5,
+      "hi": 1.0,
+      "unit": "fraction of reach",
+      "optimize": false
+    },
+    "combat.attackWindup": {
+      "lo": 4.0,
+      "hi": 60.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "combat.baseMoveSpeed": {
+      "lo": 0.1,
+      "hi": 0.5,
+      "unit": "attribute",
+      "optimize": false
+    },
+    "combat.breakRate": {
+      "lo": 0.05,
+      "hi": 5.0,
+      "unit": "x",
+      "optimize": false
+    },
+    "combat.damage": {
+      "lo": 0.5,
+      "hi": 100.0,
+      "unit": "hp",
+      "optimize": false
+    },
+    "combat.handBreakFactor": {
+      "lo": 0.5,
+      "hi": 5.0,
+      "unit": "seconds per hardness",
+      "optimize": false
+    },
+    "combat.health": {
+      "lo": 1.0,
+      "hi": 1000.0,
+      "unit": "hp",
+      "optimize": false
+    },
+    "combat.hitReachSlack": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "combat.hurtStaggerTicks": {
+      "lo": 0.0,
+      "hi": 20.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "combat.knockbackResistance": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "attribute",
+      "optimize": false
+    },
+    "combat.minBreakSeconds": {
+      "lo": 0.01,
+      "hi": 2.0,
+      "unit": "seconds",
+      "optimize": false
+    },
+    "combat.reach": {
+      "lo": 1.0,
+      "hi": 6.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "combat.strongBreakSeconds": {
+      "lo": 60.0,
+      "hi": 1000.0,
+      "unit": "seconds",
+      "optimize": false
+    },
+    "combat.strongHardness": {
+      "lo": 5.0,
+      "hi": 100.0,
+      "unit": "hardness",
+      "optimize": false
+    },
+    "combat.toolBreakFactor": {
+      "lo": 1.0,
+      "hi": 15.0,
+      "unit": "seconds per hardness",
+      "optimize": false
+    },
+    "confinement.confinementAversion": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "confinement.confinementCost": {
+      "lo": 0.0,
+      "hi": 30.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "confinement.confinementParams": {
+      "lo": 0.0,
+      "hi": 100.0,
+      "unit": "coef",
+      "optimize": true
+    },
+    "confinement.confinementStepScale": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "interaction.breakBudget": {
+      "lo": 0.0,
+      "hi": 200.0,
+      "unit": "per day",
+      "optimize": true
+    },
+    "interaction.heavyBreakSeconds": {
+      "lo": 1.0,
+      "hi": 20.0,
+      "unit": "seconds",
+      "optimize": true
+    },
+    "interaction.interactionCooldowns": {
+      "lo": 0.0,
+      "hi": 100000.0,
+      "unit": "ticks",
+      "optimize": true
+    },
+    "learning.memoryLimits": {
+      "lo": 0.0,
+      "hi": 200.0,
+      "unit": "limit",
+      "optimize": true
+    },
+    "learning.memoryWeights": {
+      "lo": 0.0,
+      "hi": 20.0,
+      "unit": "coef",
+      "optimize": true
+    },
+    "multiplayer.trackingRange": {
+      "lo": 4.0,
+      "hi": 64.0,
+      "unit": "chunks",
+      "optimize": false
+    },
+    "navigation.airDrag": {
+      "lo": 0.8,
+      "hi": 1.0,
+      "unit": "factor",
+      "optimize": false
+    },
+    "navigation.climbExposedCost": {
+      "lo": 0.0,
+      "hi": 200.0,
+      "unit": "cost",
+      "optimize": true
+    },
+    "navigation.climbFastSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.climbSlowSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.coverWidthMargin": {
+      "lo": 0.0,
+      "hi": 0.35,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "navigation.crawlSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.dangerCost": {
+      "lo": 0.0,
+      "hi": 30.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.dropDanger": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "danger per extra block",
+      "optimize": true
+    },
+    "navigation.exposureCost": {
+      "lo": 0.0,
+      "hi": 30.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.exposureMinSeconds": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "seconds",
+      "optimize": true
+    },
+    "navigation.gravity": {
+      "lo": 0.02,
+      "hi": 0.2,
+      "unit": "blocks per tick squared",
+      "optimize": false
+    },
+    "navigation.hazardNearDanger": {
+      "lo": 0.0,
+      "hi": 5.0,
+      "unit": "danger",
+      "optimize": true
+    },
+    "navigation.huntMaxDrop": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.hurriedCrawlSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.jumpApproach": {
+      "lo": 0.5,
+      "hi": 3.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.jumpMaxRise": {
+      "lo": 1.0,
+      "hi": 3.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.jumpMinRise": {
+      "lo": 0.3,
+      "hi": 2.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.jumpVelocity": {
+      "lo": 0.2,
+      "hi": 0.8,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "navigation.liquidDanger": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "danger",
+      "optimize": true
+    },
+    "navigation.maxDrop": {
+      "lo": 1.0,
+      "hi": 24.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.noiseCost": {
+      "lo": 0.0,
+      "hi": 30.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.noisePrecaution": {
+      "lo": 0.0,
+      "hi": 2.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.pathFarRange": {
+      "lo": 16.0,
+      "hi": 128.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "navigation.pathHeuristicWeight": {
+      "lo": 1.0,
+      "hi": 6.0,
+      "unit": "x",
+      "optimize": true
+    },
+    "navigation.reachCheckUrgency": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "urgency",
+      "optimize": true
+    },
+    "navigation.reachClimbH": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.reachWalkH": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.reachWalkV": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.runSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.sneakSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.stepHeight": {
+      "lo": 0.3,
+      "hi": 1.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.stepHeightSilent": {
+      "lo": 0.3,
+      "hi": 1.5,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.stuckProgress": {
+      "lo": 0.001,
+      "hi": 1.0,
+      "unit": "blocks squared",
+      "optimize": false
+    },
+    "navigation.stuckTicksLimit": {
+      "lo": 5.0,
+      "hi": 200.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "navigation.timeWeightCalm": {
+      "lo": 0.1,
+      "hi": 2.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.timeWeightUrgent": {
+      "lo": 0.5,
+      "hi": 6.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "navigation.urgentConfinementRelief": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "navigation.urgentExposureRelief": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "navigation.urgentNoiseRelief": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "navigation.walkSpeed": {
+      "lo": 0.05,
+      "hi": 12.0,
+      "unit": "blocks/s",
+      "optimize": false
+    },
+    "navigation.waterDrag": {
+      "lo": 0.3,
+      "hi": 1.0,
+      "unit": "factor",
+      "optimize": false
+    },
+    "navigation.waterRise": {
+      "lo": 0.0,
+      "hi": 0.2,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "navigation.waterRiseThreshold": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "navigation.waterSink": {
+      "lo": 0.0,
+      "hi": 0.1,
+      "unit": "blocks per tick",
+      "optimize": false
+    },
+    "perception.activeSpeed": {
+      "lo": 0.05,
+      "hi": 0.5,
+      "unit": "blocks per tick",
+      "optimize": true
+    },
+    "perception.approachDistance": {
+      "lo": 16.0,
+      "hi": 256.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.approachRadial": {
+      "lo": 0.1,
+      "hi": 1.0,
+      "unit": "cosine",
+      "optimize": true
+    },
+    "perception.breakAmbient": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "level",
+      "optimize": true
+    },
+    "perception.breakAmbientRadius": {
+      "lo": 8.0,
+      "hi": 64.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.breakAmbientTicks": {
+      "lo": 20.0,
+      "hi": 600.0,
+      "unit": "ticks",
+      "optimize": true
+    },
+    "perception.buildWindow": {
+      "lo": 20.0,
+      "hi": 400.0,
+      "unit": "ticks",
+      "optimize": true
+    },
+    "perception.darkVisibility": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "perception.exposureSampleHeights": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction of body height",
+      "optimize": false
+    },
+    "perception.fightWindow": {
+      "lo": 20.0,
+      "hi": 400.0,
+      "unit": "ticks",
+      "optimize": true
+    },
+    "perception.followRange": {
+      "lo": 16.0,
+      "hi": 128.0,
+      "unit": "attribute",
+      "optimize": false
+    },
+    "perception.fullLightLevel": {
+      "lo": 1.0,
+      "hi": 15.0,
+      "unit": "light level",
+      "optimize": true
+    },
+    "perception.hearThreshold": {
+      "lo": 0.005,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "perception.hearUncertainty": {
+      "lo": 0.0,
+      "hi": 16.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.homeFarDistance": {
+      "lo": 16.0,
+      "hi": 256.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.homeMinSpeed": {
+      "lo": 0.01,
+      "hi": 0.5,
+      "unit": "blocks per tick",
+      "optimize": true
+    },
+    "perception.homeNearDistance": {
+      "lo": 4.0,
+      "hi": 64.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.homeRadial": {
+      "lo": 0.3,
+      "hi": 1.0,
+      "unit": "cosine",
+      "optimize": true
+    },
+    "perception.mineWindow": {
+      "lo": 20.0,
+      "hi": 400.0,
+      "unit": "ticks",
+      "optimize": true
+    },
+    "perception.perceptionAngles": {
+      "lo": 0.0,
+      "hi": 180.0,
+      "unit": "deg",
+      "optimize": true
+    },
+    "perception.perceptionWeights": {
+      "lo": 0.0,
+      "hi": 100.0,
+      "unit": "coef",
+      "optimize": true
+    },
+    "perception.playerLandBase": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "source level",
+      "optimize": false
+    },
+    "perception.playerLandMinFall": {
+      "lo": 1.0,
+      "hi": 10.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "perception.playerLandPerBlock": {
+      "lo": 0.0,
+      "hi": 0.3,
+      "unit": "source level per block",
+      "optimize": false
+    },
+    "perception.playerSoundDuration": {
+      "lo": 1.0,
+      "hi": 20.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "perception.playerSoundStrength": {
+      "lo": 0.05,
+      "hi": 1.0,
+      "unit": "source level",
+      "optimize": false
+    },
+    "perception.playerStrideSprint": {
+      "lo": 0.5,
+      "hi": 4.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "perception.playerStrideWalk": {
+      "lo": 0.5,
+      "hi": 4.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "perception.pursueDistance": {
+      "lo": 16.0,
+      "hi": 256.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "perception.pursueRadial": {
+      "lo": 0.3,
+      "hi": 1.0,
+      "unit": "cosine",
+      "optimize": true
+    },
+    "perception.rainAmbient": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "level",
+      "optimize": true
+    },
+    "perception.screenHalfAngle": {
+      "lo": 30.0,
+      "hi": 85.0,
+      "unit": "degrees",
+      "optimize": false
+    },
+    "perception.searchExposureSamples": {
+      "lo": 1.0,
+      "hi": 3.0,
+      "unit": "samples",
+      "optimize": false
+    },
+    "perception.sightRange": {
+      "lo": 16.0,
+      "hi": 128.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "perception.smallBodyVisibility": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "perception.stareHalfAngle": {
+      "lo": 1.0,
+      "hi": 90.0,
+      "unit": "degrees",
+      "optimize": true
+    },
+    "perception.stillSpeed": {
+      "lo": 0.001,
+      "hi": 0.1,
+      "unit": "blocks per tick",
+      "optimize": true
+    },
+    "perception.thingLightLevel": {
+      "lo": 1.0,
+      "hi": 15.0,
+      "unit": "light",
+      "optimize": false
+    },
+    "perception.thingLightLimit": {
+      "lo": 1.0,
+      "hi": 32.0,
+      "unit": "things",
+      "optimize": false
+    },
+    "perception.thunderAmbient": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "level",
+      "optimize": true
+    },
+    "perception.unknownLookCone": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "fraction",
+      "optimize": true
+    },
+    "perception.viewConeSlack": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "cosine",
+      "optimize": true
+    },
+    "perception.visibleRange": {
+      "lo": 32.0,
+      "hi": 512.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.actionTimes": {
+      "lo": 0.0,
+      "hi": 30000.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.brainInterval": {
+      "lo": 1.0,
+      "hi": 2400.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.cacheLimit": {
+      "lo": 32.0,
+      "hi": 8192.0,
+      "unit": "nodes",
+      "optimize": false
+    },
+    "performance.cacheTicks": {
+      "lo": 0.0,
+      "hi": 1000.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.changeLimit": {
+      "lo": 16.0,
+      "hi": 512.0,
+      "unit": "changes",
+      "optimize": false
+    },
+    "performance.groundDown": {
+      "lo": 4.0,
+      "hi": 48.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.groundUp": {
+      "lo": 1.0,
+      "hi": 16.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.itemScanRadius": {
+      "lo": 2.0,
+      "hi": 32.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.materialiseRadius": {
+      "lo": 8.0,
+      "hi": 64.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.occlusionSamples": {
+      "lo": 8.0,
+      "hi": 128.0,
+      "unit": "samples",
+      "optimize": false
+    },
+    "performance.pathBudget": {
+      "lo": 32.0,
+      "hi": 8192.0,
+      "unit": "nodes",
+      "optimize": false
+    },
+    "performance.perceptionInterval": {
+      "lo": 1.0,
+      "hi": 2400.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.placeMinDistance": {
+      "lo": 50.0,
+      "hi": 2000.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.placeSpread": {
+      "lo": 0.0,
+      "hi": 2000.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.saveInterval": {
+      "lo": 20.0,
+      "hi": 2400.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.searchWindowHeight": {
+      "lo": 8.0,
+      "hi": 64.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.searchWindowRadius": {
+      "lo": 16.0,
+      "hi": 128.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.soundLimit": {
+      "lo": 16.0,
+      "hi": 512.0,
+      "unit": "sounds",
+      "optimize": false
+    },
+    "performance.soundRetention": {
+      "lo": 40.0,
+      "hi": 1200.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.spawnAttempts": {
+      "lo": 4.0,
+      "hi": 64.0,
+      "unit": "attempts",
+      "optimize": false
+    },
+    "performance.spawnMinPlayerDistance": {
+      "lo": 8.0,
+      "hi": 64.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.spawnSearchDepth": {
+      "lo": 8.0,
+      "hi": 96.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.spawnSearchUp": {
+      "lo": 4.0,
+      "hi": 48.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.thingLimit": {
+      "lo": 8.0,
+      "hi": 256.0,
+      "unit": "things",
+      "optimize": false
+    },
+    "performance.thingScanDown": {
+      "lo": 1.0,
+      "hi": 16.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.thingScanRadius": {
+      "lo": 2.0,
+      "hi": 24.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.thingScanUp": {
+      "lo": 1.0,
+      "hi": 16.0,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "performance.thingsInterval": {
+      "lo": 10.0,
+      "hi": 200.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "performance.worldCacheInterval": {
+      "lo": 1.0,
+      "hi": 40.0,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "personality.actionRanges": {
+      "lo": 0.0,
+      "hi": 300.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "personality.actionWeights": {
+      "lo": -5.0,
+      "hi": 20.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.curiosity": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.driveCoefficients": {
+      "lo": 0.0,
+      "hi": 30.0,
+      "unit": "coef",
+      "optimize": true
+    },
+    "personality.exposureAversion": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.imitation": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.objectInterest": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.observeMax": {
+      "lo": 4.0,
+      "hi": 48.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "personality.personalRadius": {
+      "lo": 4.0,
+      "hi": 48.0,
+      "unit": "blocks",
+      "optimize": true
+    },
+    "personality.personalSpace": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.selfPreservation": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    },
+    "personality.stareStressPerSecond": {
+      "lo": 0.0,
+      "hi": 1.0,
+      "unit": "stress/second",
+      "optimize": true
+    },
+    "personality.suspicion": {
+      "lo": 0.0,
+      "hi": 3.0,
+      "unit": "weight",
+      "optimize": true
+    }
+  }
+}

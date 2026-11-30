@@ -1,0 +1,22 @@
+{
+  "seeds": 200,
+  "seed0": 1,
+  "base": { "player": "fighter", "echoes": 4, "ticks": 6000 },
+  "variants": {
+    "baseline": {},
+    "home-spawn": { "home": "spawn" },
+    "flank-on": { "flank": true },
+    "credit-team": { "credit": "team" },
+    "persist-own": { "persist": true },
+    "persist-team": { "persist": true, "credit": "team" },
+    "persist-off": { "persist": true, "learning": "off" },
+    "strategy-random": { "strategy": "random", "territoryEvery": 600 },
+    "strategy-bayes600": { "territoryEvery": 600 },
+    "talk-off": { "talk": false },
+    "kin-off": { "kin": false },
+    "explore-off": { "explore": false },
+    "comms-global": { "comms": "global" },
+    "wander-player": { "player": "wander" },
+    "flee-player": { "player": "flee" }
+  }
+}

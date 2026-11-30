@@ -1,0 +1,10 @@
+build/
+build-*/
+*/build/
+.gradle/
+*/.gradle/
+catboost_info/
+*.jfr
+run/
+out/
+__pycache__/

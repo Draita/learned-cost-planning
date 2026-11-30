@@ -1,0 +1,17 @@
+{
+  "breakBudget": 24.0,
+  "heavyBreakSeconds": 4.0,
+  "interactionCooldowns": {
+    "BREAK_OBSTRUCTION": 400.0,
+    "COLLECT_MATERIAL": 100.0,
+    "ENTER_SHELTER": 6000.0,
+    "IMITATE": 40.0,
+    "INSPECT_CONTAINER": 2400.0,
+    "INTERFERE_BED": 12000.0,
+    "INVESTIGATE_OBJECT": 1200.0,
+    "INVESTIGATE_STRUCTURE": 2400.0,
+    "MOVE_ITEM": 4000.0,
+    "OPEN_ENTRANCE": 3000.0,
+    "STEAL_ITEM": 12000.0
+  }
+}

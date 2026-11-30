@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "echo_entity",
+  "version": "1.0.0",
+  "name": "Last Native GOAP",
+  "description": "Standalone GOAP version of The Last Native. Contains a copy of LastNative.",
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "provides": ["last_native"],
+  "entrypoints": {
+    "main": ["lastnative.mod.LastNative", "goapmod.GoapMod"],
+    "client": ["lastnative.client.LastNativeClient"]
+  },
+  "mixins": ["echo_entity.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "geckolib": ">=4.7",
+    "player_predictor": "*"
+  },
+  "breaks": {}
+}

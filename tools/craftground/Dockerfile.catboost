@@ -1,0 +1,2 @@
+FROM last-native-craftground:latest
+RUN /opt/venv/bin/pip install --no-cache-dir catboost==1.2.10

@@ -1,0 +1,45 @@
+plugins {
+    id 'fabric-loom' version '1.10.5'
+}
+
+group = 'goapmod'
+version = '1.0.0'
+base { archivesName = 'echo_entity' }
+
+repositories {
+    maven { url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/' }
+    mavenCentral()
+}
+
+// Standalone: core's plain-Java sources (../core) are compiled into this jar; no Minecraft import exists outside mod/src.
+// vendor/ holds third-party sources the mod needs: predictor2 (the author's player-predictor-2), JGOAP and Jahmm (see their LICENSE files).
+sourceSets {
+    main {
+        java { srcDirs '../core/src/main/java', 'vendor/predictor2', 'vendor/jgoap', 'vendor/jahmm' }
+        resources { srcDirs '../core/src/main/resources' }   // last_native_config/*.json
+    }
+}
+
+// MOA (GPL-3.0, Maven Central) is packed into the jar: fine for private use, check its terms before sharing the jar.
+jar { from({ configurations.runtimeClasspath.filter { it.name.startsWith('moa-') }.collect { zipTree(it) } }) { exclude 'META-INF/**' } }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.7+1.21.1'
+    modImplementation 'software.bernie.geckolib:geckolib-fabric-1.21.1:4.7'
+
+    modImplementation files('../libs/player-predictor-1.0.0.jar')
+    implementation('nz.ac.waikato.cms.moa:moa:2019.05.0') { transitive = false }
+}

@@ -1,0 +1,43 @@
+// arena: headless voxel simulator, simulated player, experiment runners. Depends on core.
+dependencies {
+    api project(':core')
+}
+
+sourceSets {
+    // the Arena tests share core's tiny CatBoost fixtures
+    test.resources.srcDirs += '../core/src/test/resources'
+}
+
+def jvmExtra = providers.gradleProperty('arena.jvm').getOrElse('').tokenize(' ')
+
+// gradlew :arena:campaign --args="configs/arena/campaign.json build/arena/campaign"   (-Parena.jvm="-Darena.seeds=20" adds JVM flags)
+[arena: 'lastnative.arena.ArenaMain', campaign: 'lastnative.arena.Campaign', coevo: 'lastnative.arena.CoEvo', bigmap: 'lastnative.arena.BigMap', big: 'lastnative.arena.BigWorld'].each { n, cls ->
+    tasks.register(n, JavaExec) {
+        group = 'verification'
+        description = "Headless Echoes Arena: ${cls}."
+        classpath = sourceSets.main.runtimeClasspath
+        mainClass = providers.gradleProperty('arena.main').getOrElse(cls)
+        workingDir = rootProject.projectDir   // configs and build/ paths are repo-relative
+        jvmArgs = [n == 'big' ? '-Xmx40g' : '-Xmx16g'] + jvmExtra
+    }
+}
+
+tasks.register('bench', JavaExec) {
+    group = 'verification'
+    description = 'GOAP vs blind creature benchmark. Usage: gradlew :arena:bench -Pseeds=10'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'lastnative.sim.GoapBench'
+    args = [providers.gradleProperty('seeds').getOrElse('10')]
+    workingDir = rootProject.projectDir
+    jvmArgs = ['-Xmx2G']
+}
+
+tasks.register('replayTrace', JavaExec) {
+    group = 'verification'
+    description = 'Writes build/replay/<scenario>-both-1.json traces for habit, armed, shift, glance.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'lastnative.sim.GoapBench'
+    args = ['1', 'replay']
+    workingDir = rootProject.projectDir
+    jvmArgs = ['-Xmx2G']
+}

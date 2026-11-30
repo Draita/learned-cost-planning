@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Trains the Echo hunter's long-term brain (CatBoost) from MoaCost journals and exports the JSON the mod loads.
+
+Input: one or more journals (files, or folders searched recursively for echo-moa-hunter.csv and echo-moa-hunter.csv.1). Each input is one
+GENERATION, oldest first, in the order given; a folder that holds gen-NN subfolders is expanded into its generations (sorted by name).
+Rows: JSON lines {kind, x, result, run, ...}; only result SUCCESS / FAILURE rows are used (censored, cancelled and death rows are not outcomes).
+Features: HuntSchema (configs/schema/hunt_schema.json, written by lastnative.goap.HuntSchema): x padded with NaN to the schema width, then one 0/1
+column per action. Older, shorter rows are therefore still usable.
+Weights: recency = 0.5 ** ((last_generation - generation) / --half-life), --half-life default 3 generations; --balance-worlds additionally gives every
+world (one MoaCost instance: its "run" id) the same total weight, so one long world cannot dominate.
+Split: whole worlds are held out, chosen by a hash of the world key and --seed (stable across calls, so a later generation's model never trained on an
+earlier held-out world). Held-out loss is recency weighted (the next generation looks like the latest ones) and also reported unweighted.
+Gate: the model must beat (a) the constant baseline and (b) the previous model (--prev) on held-out log loss. The exported model is trained on the
+train split only (--refit trains on all rows instead: for a final release with no later gate).
+Exit code: 0 new model saved, 2 constant baseline not beaten (nothing saved), 3 previous model kept (nothing saved), 4 too little data, 1 error.
+
+    python train_echo_catboost.py build/brain-train/run1/gen-* --out build/brain-train/run1/model-03.json --prev build/brain-train/run1/model-02.json
+"""
+import argparse
+import hashlib
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+SCHEMA_FILE = Path(__file__).resolve().parents[2] / 'configs' / 'schema' / 'hunt_schema.json'
+JOURNAL = 'echo-moa-hunter.csv'
+
+
+def load_schema(path=SCHEMA_FILE):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def find_journals(path, journal=JOURNAL):
+    p = Path(path)
+    if p.is_file():
+        return [p]
+    return sorted(q for q in p.rglob(journal + '*') if q.name in (journal, journal + '.1') and q.is_file() and 'merged' not in q.parts)
+
+
+def expand(inputs, journal=JOURNAL):
+    """Each returned item is one generation: a list of journal files."""
+    gens = []
+    for item in inputs:
+        p = Path(item)
+        subs = sorted(c for c in p.iterdir() if c.is_dir() and c.name.startswith('gen-')) if p.is_dir() else []
+        for q in (subs or [p]):
+            files = find_journals(q, journal)
+            if files:
+                gens.append(files)
+    return gens
+
+
+def load_rows(gens, width, actions):
+    """Returns X (rows x width, NaN = unknown), action index, y, generation, world key."""
+    xs, acts, ys, gen_of, worlds = [], [], [], [], []
+    for g, files in enumerate(gens):
+        for f in files:
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                for line in fh:
+                    if not line.startswith('{'):
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    res = r.get('result')
+                    if res not in ('SUCCESS', 'FAILURE') or r.get('kind') not in actions or not isinstance(r.get('x'), list):
+                        continue
+                    x = [float('nan') if v is None else float(v) for v in r['x']][:width]
+                    x += [float('nan')] * (width - len(x))
+                    xs.append(x)
+                    acts.append(actions.index(r['kind']))
+                    ys.append(1 if res == 'SUCCESS' else 0)
+                    gen_of.append(g)
+                    worlds.append(f'{g}|{r["run"]}' if r.get('run') else f'{g}|{f.parent}')
+    return (np.array(xs, dtype=np.float64).reshape(-1, width), np.array(acts, dtype=np.int64), np.array(ys, dtype=np.int64),
+            np.array(gen_of, dtype=np.int64), np.array(worlds))
+
+
+def design(x, acts, n_actions):
+    onehot = np.zeros((len(acts), n_actions))
+    onehot[np.arange(len(acts)), acts] = 1
+    return np.hstack([x, onehot])
+
+
+def is_held(world, seed, holdout):
+    h = int(hashlib.md5(f'{seed}|{world}'.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return h < holdout
+
+
+def logloss(y, p, w=None):
+    p = np.clip(p, 1e-15, 1 - 1e-15)
+    l = -(y * np.log(p) + (1 - y) * np.log(1 - p))
+    return float(np.average(l, weights=w))
+
+
+def auc(y, s):
+    pos, neg = int(y.sum()), int((1 - y).sum())
+    if pos == 0 or neg == 0:
+        return float('nan')
+    order = np.argsort(s, kind='mergesort')
+    s_sorted, y_sorted = s[order], y[order]
+    ranks = np.empty(len(s))
+    i = 0
+    while i < len(s):
+        j = i
+        while j < len(s) and s_sorted[j] == s_sorted[i]:
+            j += 1
+        ranks[i:j] = (i + 1 + j) / 2
+        i = j
+    return float((ranks[y_sorted == 1].sum() - pos * (pos + 1) / 2) / (pos * neg))
+
+
+def predict_json(model, X):
+    """Probabilities of a CatBoost JSON model (oblivious trees, float features), exactly as lastnative.goap.HuntModel does."""
+    nan_high = {}
+    for f in model.get('features_info', {}).get('float_features', []):
+        nan_high[f.get('flat_feature_index', f.get('feature_index'))] = f.get('nan_value_treatment') == 'AsTrue'
+    scale = model['scale_and_bias'][0]
+    b = model['scale_and_bias'][1]
+    X = np.asarray(X, dtype=np.float32)  # CatBoost compares float32 values with float32 borders
+    raw = np.full(len(X), b[0] if isinstance(b, list) else b, dtype=np.float64)
+    for tree in model['oblivious_trees']:
+        index = np.zeros(len(X), dtype=np.int64)
+        for d, s in enumerate(tree['splits']):
+            col = X[:, s['float_feature_index']]
+            above = np.where(np.isnan(col), nan_high.get(s['float_feature_index'], False), col > np.float32(s['border']))
+            index |= above.astype(np.int64) << d
+        raw += scale * np.array(tree['leaf_values'])[index]
+    return 1 / (1 + np.exp(-raw))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('inputs', nargs='+', help='generations, oldest first (journal files or folders)')
+    ap.add_argument('--out', required=True, help='model JSON to write when the gate passes')
+    ap.add_argument('--metrics', help='metrics JSON (default: <out> with .metrics.json)')
+    ap.add_argument('--prev', help='previous model JSON: the new one must also beat it on the held-out worlds')
+    ap.add_argument('--schema', default=str(SCHEMA_FILE), help='schema json: configs/schema/hunt_schema.json (default) or player_schema.json (Arena player macro model)')
+    ap.add_argument('--journal', default=JOURNAL, help='journal file name to read: echo-moa-hunter.csv (default) or echo-player.csv')
+    ap.add_argument('--half-life', type=float, default=3.0, help='generations until a row weighs half (0 = no recency weighting)')
+    ap.add_argument('--balance-worlds', action='store_true')
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--holdout', type=float, default=.2, help='share of worlds held out')
+    ap.add_argument('--iterations', type=int, default=400)
+    ap.add_argument('--depth', type=int, default=6)
+    ap.add_argument('--learning-rate', type=float, default=.05)
+    ap.add_argument('--l2', type=float, default=10.0)
+    ap.add_argument('--threads', type=int, default=-1)
+    ap.add_argument('--min-rows', type=int, default=500)
+    ap.add_argument('--refit', action='store_true', help='export a model refit on all rows (no held-out) once the gate has passed')
+    args = ap.parse_args()
+    metrics_path = Path(args.metrics) if args.metrics else Path(args.out).with_suffix('.metrics.json')
+
+    try:
+        from catboost import CatBoostClassifier
+    except ImportError:
+        print('catboost is not installed for this Python. Install it with: python -m pip install catboost', file=sys.stderr)
+        raise SystemExit(1)
+
+    schema = load_schema(args.schema)
+    names, actions = schema['names'], schema['actions']
+    gens = expand(args.inputs, args.journal)
+    if not gens:
+        print(f'no {args.journal} journals found', file=sys.stderr)
+        raise SystemExit(4)
+    x, acts, y, gen, worlds = load_rows(gens, len(names), actions)
+    metrics = {'schema_version': schema['version'], 'generations': len(gens), 'rows': int(len(y)), 'gate': 'none'}
+
+    def finish(code, gate, note):
+        metrics['gate'] = gate
+        metrics['exit'] = code
+        metrics_path.write_text(json.dumps(metrics, indent=1), encoding='utf-8')
+        print(note, file=sys.stderr if code else sys.stdout)
+        raise SystemExit(code)
+
+    if len(y) < args.min_rows:
+        finish(4, 'too_little_data', f'only {len(y)} usable rows over {len(gens)} generation(s); need {args.min_rows}')
+    last = len(gens) - 1
+    w = np.ones(len(y)) if args.half_life <= 0 else 0.5 ** ((last - gen) / args.half_life)
+    uniq, inverse, counts = np.unique(worlds, return_inverse=True, return_counts=True)
+    if args.balance_worlds:
+        w = w * (len(y) / len(uniq)) / counts[inverse]
+    held_world = np.array([is_held(k, args.seed, args.holdout) for k in uniq])
+    if held_world.all() or not held_world.any():  # tiny runs: hold out the last world so there is a test and a train split
+        held_world[:] = False
+        held_world[len(uniq) - 1] = True
+    held = held_world[inverse]
+    tr, te = ~held, held
+    X = design(x, acts, len(actions))
+    if len(set(y[tr])) < 2 or te.sum() == 0 or len(set(y[te])) < 2:
+        finish(4, 'too_little_data', 'train split needs both classes and the held-out split needs both too; collect more worlds')
+
+    params = dict(loss_function='Logloss', iterations=args.iterations, depth=args.depth, learning_rate=args.learning_rate,
+                  l2_leaf_reg=args.l2, random_seed=args.seed, verbose=False, thread_count=args.threads)
+    model = CatBoostClassifier(**params).fit(X[tr], y[tr], sample_weight=w[tr])
+    p = model.predict_proba(X[te])[:, 1]
+    base_rate = float(np.average(y[tr], weights=w[tr]))
+    ll = logloss(y[te], p, w[te])
+    ll_flat = logloss(y[te], p)
+    const_ll = logloss(y[te], np.full(te.sum(), base_rate), w[te])
+    const_flat = logloss(y[te], np.full(te.sum(), base_rate))
+    metrics.update(worlds=int(len(uniq)), held_out_worlds=int(held_world.sum()), train_rows=int(tr.sum()), held_out_rows=int(te.sum()),
+                   success_rate_train=base_rate, half_life=args.half_life, balance_worlds=args.balance_worlds,
+                   held_out_logloss=ll, held_out_logloss_unweighted=ll_flat, const_logloss=const_ll, const_logloss_unweighted=const_flat,
+                   held_out_auc=auc(y[te], p))
+    print(f'rows {len(y)} over {len(gens)} generation(s), worlds {len(uniq)} (held out {int(held_world.sum())}), success rate {base_rate:.3f}')
+    print(f'held-out log loss (recency weighted): model {ll:.4f}, constant {const_ll:.4f}; unweighted {ll_flat:.4f} vs {const_flat:.4f}; AUC {metrics["held_out_auc"]:.4f}')
+
+    prev_ll = None
+    if args.prev and Path(args.prev).is_file():
+        pm = json.loads(Path(args.prev).read_text(encoding='utf-8'))
+        if pm.get('echo_schema', {}).get('version') == schema['version']:
+            prev_ll = logloss(y[te], predict_json(pm, X[te]), w[te])
+            metrics['prev_logloss'] = prev_ll
+            print(f'previous model on the same held-out worlds: {prev_ll:.4f}')
+        else:
+            print('previous model has another schema version: not comparable, gate (b) skipped')
+
+    if ll >= const_ll:
+        finish(2, 'fail_constant', 'gate: the model does not beat the constant baseline on held-out worlds; nothing saved')
+    if prev_ll is not None and ll >= prev_ll:
+        finish(3, 'kept_previous', 'gate: the model does not beat the previous model on held-out worlds; previous model kept')
+
+    final = CatBoostClassifier(**params).fit(X, y, sample_weight=w) if args.refit else model
+    tmp = Path(args.out).with_suffix('.tmp.json')
+    final.save_model(str(tmp), format='json')
+    doc = json.loads(tmp.read_text(encoding='utf-8'))
+    tmp.unlink()
+    doc['echo_schema'] = {'version': schema['version'], 'names': names, 'actions': actions}
+    Path(args.out).write_text(json.dumps(doc), encoding='utf-8')
+    # the exported JSON must reproduce CatBoost's own probabilities (this is also what the Java evaluator is tested against)
+    err = float(np.max(np.abs(predict_json(doc, X[te]) - final.predict_proba(X[te])[:, 1])))
+    metrics['export_max_abs_error'] = err
+    if err > 1e-6:
+        finish(1, 'export_mismatch', f'exported JSON differs from catboost predictions by {err:g}')
+    finish(0, 'pass_const' if prev_ll is None else 'pass_prev', f'saved {args.out} ({"refit on all rows" if args.refit else "train split"})')
+
+
+if __name__ == '__main__':
+    main()

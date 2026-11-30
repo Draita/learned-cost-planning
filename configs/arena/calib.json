@@ -1,0 +1,35 @@
+{
+  "_doc": "Mirrors CraftGround combat/base (tools/craftground/scenarios.py combat(), prep_combat): fighter, iron sword (6 dmg) + iron helmet/chestplate (8 armor), 4 Echoes spawned by `echo spawn 4`, flat open ground, 1200 ticks. Echo stats = real Config. cg731 = the single seed-731 run; dist = seeds 1..100 (-Darena.seeds=10 to shorten). Run: gradlew campaign --args=\"configs/arena/calib.json build/arena/calib\" then python tools/eval/calib.py build/arena/calib spawn=front mirrors `echo spawn 4` (8 blocks ahead, sides 0,-3,+3,-6); `ring` = the old placement.",
+  "seeds": 100,
+  "seed0": 1,
+  "threads": 4,
+  "base": {
+    "player": "fighter",
+    "terrain": "flat",
+    "pillars": 0,
+    "walls": 0,
+    "dark": 0,
+    "width": 32,
+    "depth": 32,
+    "echoes": 4,
+    "popMax": 4,
+    "birthEvery": 0,
+    "rounds": 1,
+    "roundTicks": 1200,
+    "playerDamage": 6,
+    "playerArmor": 8,
+    "playerHealth": 20,
+    "weapon": "sword",
+    "shield": false,
+    "record": 0,
+    "spawn": "front",
+    "brain": "real"
+  },
+  "variants": {
+    "cg731": {
+      "seeds": 1,
+      "seed0": 731
+    },
+    "dist": {}
+  }
+}
