@@ -63,6 +63,7 @@ public final class Campaign {
         pool.shutdown();
         Path brain = BrainExport.write(runId, variants, rows, arenas, seed0, seeds);
         System.out.printf(Locale.ROOT, "campaign: %d variants x %d seeds x %d rounds in %.1f s -> %s%nbrain bundle -> %s%n", variants.size(), seeds, variants.values().iterator().next().rounds, (System.nanoTime() - t0) / 1e9, out.toAbsolutePath(), brain.toAbsolutePath());
+        if (variants.values().stream().anyMatch(c -> c.playerV2)) System.out.println("player planner: " + PlayerGoap.psReport());
         if (variants.values().stream().anyMatch(c -> c.record > 0)) System.out.println("replays -> " + replays.toAbsolutePath());
     }
 

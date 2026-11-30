@@ -158,6 +158,18 @@ final class Echo extends EchoBehaviour {
     double hp01() { return hp / a.eHealth(); }
     static double flat(Vec x, Vec y) { return Math.hypot(x.x() - y.x(), x.z() - y.z()); }
 
+    /** Nearest dry floor (air with headroom on a non-liquid solid block) within 24 blocks, ring by ring; the room centre if none. */
+    static Vec bank(Arena a, Vec p) {
+        Room r = a.room;
+        for (int d = 1; d <= 24; d++) for (int dx = -d; dx <= d; dx++) for (int dz = -d; dz <= d; dz++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) != d) continue;
+            int x = p.bx() + dx, z = p.bz() + dz;
+            for (int y = p.by() + 3; y >= p.by() - 3; y--)
+                if (!r.solid(x, y, z) && !r.liquid(x, y, z) && !r.solid(x, y + 1, z) && r.solid(x, y - 1, z) && !r.liquid(x, y - 1, z)) return new Vec(x + .5, y, z + .5);
+        }
+        return r.clampIn(r.centre);
+    }
+
     /** The scripted body has no HuntBrain hint to read: remember where the pack call pointed. */
     @Override public boolean joinHunt(UUID target, Vec at, long now) { hintPos = at; hintTick = now; return super.joinHunt(target, at, now); }
 
@@ -338,7 +350,7 @@ final class Echo extends EchoBehaviour {
         if (swimming) {
             if (swim == null || now - swimAt >= 20) {
                 Vec g = in.target();
-                if (g == null || flat(pos, g) < 1.5 || a.room.liquid(g.bx(), g.by(), g.bz())) g = a.room.clampIn(pos);
+                if (g == null) g = bank(a, pos); // a target in the water is swum to (Room.path crosses water); clampIn(pos) here kept the body bobbing on its own spot all round
                 swim = new ArrayList<>(); for (Vec v : a.room.path(pos, g)) swim.add(new Step(v, Mode.WALK)); swimAt = now; sidx = 0;
             }
             path = swim; idx = sidx;

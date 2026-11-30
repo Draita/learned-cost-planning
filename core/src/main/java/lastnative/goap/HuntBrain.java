@@ -89,6 +89,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         o.flank |= flank; o.together |= together;
     }
     static final int TRIAL = 200, TRIAL_GAP = 100, RELEVANT = 32, PROGRESS = 2;
+    static final Set<String> PASSIVE = Set.of("wait", "freeze", "ambush", "shadow", "follow", "watch");
     public static final List<String> KINDS = List.of("move/q", "move/w", "move/r", "wait", "freeze", "attack", "chase", "ambush", "shadow", "follow", "watch", "signalA", "signalB");
     private final List<Open> open = new ArrayList<>();
     private final Map<String, Long> triedAt = new HashMap<>();
@@ -145,6 +146,11 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                 same = begin(name, kind, s);
             }
             current = same;
+        } else if (plan == null && !forecasts.isEmpty() && !spots.isEmpty()) {
+            // no plan worth its cost while there is a lead: the Echo stands, and that standing is scored as a wait like a planned one (else idling is free)
+            Open same = latest("wait");
+            if (now - triedAt.getOrDefault("wait", -1L - TRIAL_GAP) >= TRIAL_GAP) same = begin("wait/0", "wait", s);
+            current = same;
         }
         UUID evidence = s == null ? null : uuid(s.player());
         for (Open o : List.copyOf(open)) {
@@ -157,7 +163,9 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                 continue;
             }
             if (now < o.a.deadline()) continue;
-            boolean worked = false, failed = o.inRange; // no hit in the window = failure for every kind
+            // no hit in the window = failure for every kind; a passive step (wait, hold, watch) also fails when the window brought neither the player within
+            // RELEVANT nor a first sighting: standing that leads nowhere is punished, not ignored (censored, it never taught the learners that idling costs)
+            boolean worked = false, failed = o.inRange || PASSIVE.contains(o.a.kind()) && !o.progress;
             close(o, worked ? MoaCost.Result.SUCCESS : failed ? MoaCost.Result.FAILURE : MoaCost.Result.CENSORED, evidence);
         }
     }
@@ -200,6 +208,9 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     static final double UNDERGROUND_DEPTH = 4, RETARGET = 2;
     /** Sight lost this recently while free to strike: chase the player's heading instead of waiting in ambush. */
     static final int LOST_CHASE = 200;
+    /** A strike whose path search found no step closer while the player is further than NEAR blocks has no route (see advance). */
+    static final double NEAR = 4;
+    private Vec noRoute; // where the player stood when a strike found no route; the forced strike skips that spot
     private int step;
     // ---- signals A/B and packmates: set by the host side (EchoBehaviour), read when planning ----
     private int signalOut;                                  // 0 none, 1 A, 2 B: given by the plan, taken once by the host
@@ -417,7 +428,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         couldStrike = strike;
         // no goal worth its cost (learned factors pushed every chance down) while the player is in reach: never hold an old intent, strike as a
         // recorded attempt so the learners score it (punished when it fails, rewarded when it lands)
-        if (plan == null && planless && s != null && strike && flat(body, s.pos()) <= tune.get("strikeRange") + 2) {
+        if (plan == null && planless && s != null && strike && flat(body, s.pos()) <= tune.get("strikeRange") + 2 && (noRoute == null || noRoute.dist(s.pos()) > RETARGET)) {
             var go = new Goap.Action<Actions.State>("attack", st -> true, st -> st, st -> 0);
             plan = new Goap.Plan<>(new Goap.Goal<>("hunt", 100, Actions.State::struck), List.of(go), null, 0, 0);
             step = 0; intent = null; stepTick = now; planless = false;
@@ -706,6 +717,8 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                     long t0 = System.nanoTime();
                     var path = Nav.huntPath(world, body, at, eyes(), false, config);
                     if (budget != null) budget.spend(System.nanoTime() - t0);
+                    // no route closer (player in a deep pond, up a pillar, behind a wall): the strike failed, the learners hear it, and the forced strike below is not re-issued for this spot
+                    if (path.steps().isEmpty() && flat(body, at) > NEAR) { noRoute = at; return fail(); }
                     return intent = new Intent(Act.ATTACK, at, path.steps(), Mode.RUN, at, List.of(), null, last.player(), "goap: strike");
                 }
                 default -> { return fail(); }

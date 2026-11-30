@@ -87,7 +87,15 @@ The AUC of about .69 is modest. The model separates good from bad action choices
 
 ### Player model
 
-The simulated player learns with the same machinery. Each player action is labelled by its advantage within the round: the return centred on the round mean, against a running per-action baseline, with repeated identical journal rows dropped. Over run `gen3` (3 generations of 128, 256 and 384 rounds, starting from the `loop30` hunter), player AUC rose from .612 to .653 to .726. It beat the constant baseline in generations 1 and 2, and in generation 2 it also beat the previous model.
+The simulated player learns with the same machinery. Each decision is labelled by whether its short-horizon return (discount .8 per 20-tick decision) beats a per-world value estimate of the round so far, centred per round. A longer horizon mostly measured the round's fate: at a discount of .985, 91 % of the return's variance lay between rounds and none of it was predictable from the state. The player gate scores the model out of fold on every world of the latest generation (5 world folds), with a small, strongly regularised CatBoost (depth 3, l2 100).
+
+| Generation | Held-out log loss | Constant baseline | AUC |
+|---|---:|---:|---:|
+| 0 | **.674** | .696 | .59 |
+| 1 | .712 | .694 | .55 |
+| 2 | **.682** | .685 | .56 |
+
+Run `player-fix-1` (3 generations of 64, 128 and 192 rounds). The model beats the constant baseline in generations 0 and 2. Generation 1, the first played under a learned player model, misses by .018: it ranks decisions (AUC .55) but its calibration loses to a constant guess.
 
 ### Hunt schema v2
 
@@ -123,10 +131,12 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 
 ## Design notes
 
-- **Labels.** Hunter actions are labelled by their own outcome: the step worked or it failed. Player actions are labelled by advantage within the round, because the raw round outcome mostly encodes who won the round. Trained on raw outcomes, the player model scores below a constant guess on held-out worlds (AUC .483).
+- **Labels.** Hunter actions are labelled by their own outcome: the step worked or it failed. Player decisions are labelled by a short-horizon return against a per-world value estimate, because the raw round outcome mostly encodes who won the round. Trained on raw outcomes, the player model scores below a constant guess on held-out worlds (AUC .483).
 - **Resumable search.** A search that runs over several ticks keeps the forecasts it started from, so a replan in between can't invalidate a half-finished search.
 - **Planning clock.** The 8 ms target covers the whole decision step: setup, model scoring and search. Measuring only the search hides most of the overruns.
 - **Beliefs age from the moment they're formed.** A last sighting or a heard sound keeps the tick it came from, so waiting on a stale lead runs out instead of being renewed on every replan.
+- **Waiting has a price.** A passive step (wait, hold, watch) that ends with the player neither in range nor seen is labelled a failure, and standing with no plan while there is a lead is scored as a wait. Otherwise idling never enters the training data and costs nothing.
+- **A strike needs a route.** A strike whose path search finds no step closer to the player counts as a failed strike.
 - **One body model.** The Arena body uses the mod entity's hitbox: it shrinks to 1.4 blocks when crawling, and it reports failure for as long as it stays stuck, so a blocked route gets dropped and learned from. Spawn cells are centred and need headroom and a path out.
 - **Arena workers** are daemon threads, so a world that crashes can't keep a training run alive.
 
@@ -136,7 +146,7 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - About 5 generations of training are behind the shipped brain, and `loop30` is still the best hunter model.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The held-out AUC of about .69 is modest.
-- The player model is unstable across hunter generations. In run `test3-v2` its held-out log loss was .9065, .6521 and .9758 against constant baselines of .7698, .6931 and .6917, with an AUC of .460, .684 and .434. It failed the gate in generations 0 and 2 and passed in generation 1, so the gate kept the previous player model. The cause is not yet known.
+- The player model is weak. Its held-out AUC is .55 to .59, and in the generation after the player policy changes it can lose to a constant guess on log loss.
 - The schema v2 hunter results rest on 3 short generations. They are an early signal, not a settled gain over `loop30`.
 - About 12 ms of plan-time tail remains from setup.
 - Two tests are known to be flaky: `HuntBrainTest.exploreTargetIsHeldAcrossReplans` and `SiegeTest.deterministicAndSealed`.

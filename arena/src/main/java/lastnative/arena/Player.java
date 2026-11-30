@@ -137,10 +137,12 @@ final class Player {
     }
 
     /** One Phys step with this tick's wish; fall damage, hunger (sprint / jump / swing exhaustion) and regeneration (food >= 18). */
-    private void finish(Vec before) {
+    void finish(Vec before) {
         double n = Math.hypot(wx, wz);
         if (jumpReq && ph.ground && !ph.wet && sprint && n > 1e-6) { ph.vx += wx / n * .2; ph.vz += wz / n * .2; } // sprint-jump boost (none while wading: the water jump is only a swim push)
         boolean jumped = jumpReq && ph.ground;
+        // head under water: hold space and swim up like a real player (the body only swam on a rare flee-jump, so a still player sank and drowned in a pit)
+        ph.swimTo = a.room.liquid(pos.bx(), (int) Math.floor(pos.y() + ph.h * .9), pos.bz()) ? pos.y() + 1 : Double.NaN;
         double fd = ph.tick(wx, wz, jumpReq, Double.NaN);
         pos = ph.pos();
         vel = pos.sub(before);

@@ -29,6 +29,7 @@ param(
     [switch]$Player,                  # also train the Arena player's macro model (turns playerV2 on for the generation's worlds)
     [int]$League = 0,                 # with -Player: percent of worlds per generation that play a random older player model
     [string]$InitPlayerModel,
+    [int]$PlayerFolds = 5,            # with -Player: gate on every world of the latest generation, out of fold (train_echo_catboost.py --folds); 0 = one hashed world split
     [switch]$FinalRefit,              # at the end, refit on all rows (gate vs current model and constant only) and use that as the final model if it passes
     [string]$Heap = '3g'
 )
@@ -131,7 +132,7 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $pm = $null; $pcode = ''; $pused = ''
     if ($Player) {
         $pout = Join-Path $dir "player-model-$tag.json"
-        $ppy = @($gens) + @('--out', $pout, '--half-life', $HalfLife, '--threads', $Threads, '--schema', 'configs/schema/player_schema.json', '--journal', 'echo-player.csv')
+        $ppy = @($gens) + @('--out', $pout, '--half-life', $HalfLife, '--threads', $Threads, '--schema', 'configs/schema/player_schema.json', '--journal', 'echo-player.csv', '--folds', $PlayerFolds, '--depth', 3, '--l2', 100, '--iterations', 200, '--learning-rate', .03)
         if ($BalanceWorlds) { $ppy += '--balance-worlds' }
         if ($pcurrent) { $ppy += @('--prev', $pcurrent) }
         $q1 = Get-Date

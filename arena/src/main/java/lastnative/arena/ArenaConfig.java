@@ -108,10 +108,11 @@ public final class ArenaConfig {
     public double blockReward = 0;
     public boolean pUrgency = true, pHitBack = true;
     /** PlayerGoap v2 (default false = v1, byte for byte): no hit-back / forced-run overrides (learner features instead), dig/pillar/barricade as planner actions, hand-set weights learned
-     *  per world (Gaussian-perturbed scales, policy-gradient on the round return), longer credit + damage credited to the decision before the Echo closed in, extra cost for damage taken with loot. */
+     *  per world (Gaussian-perturbed scales, policy-gradient on the round return), short per-decision credit + damage credited to the decision before the Echo closed in, extra cost for damage taken with loot. */
     public boolean playerV2 = false;
-    /** v2: weight-perturbation sigma and learning rate (log scale), discount per 20-tick decision, share of each damage penalty also credited to the pre-contact decision, extra cost per damage point taken while carrying loot. */
-    public double pTuneSigma = .15, pTuneLr = .1, pGamma = .985, creditEngage = .5, lootHitCost = .03;
+    /** v2: weight-perturbation sigma and learning rate (log scale), discount per 20-tick decision of a decision's label return (short: a macro decision lasts 10-20 ticks; at .985, 91% of the label return's variance
+     *  was the round's fate, shared by all its decisions and not predictable from the state), share of each damage penalty also credited to the pre-contact decision, extra cost per damage point taken while carrying loot. */
+    public double pTuneSigma = .15, pTuneLr = .1, pGamma = .8, creditEngage = .5, lootHitCost = .03;
     /** v2 planner: iterative deepening to pMaxSteps macro steps, beam per later step (comma list: step 2, 3, ..; last repeats), node cap and wall clock (ms) per plan call. */
     public int pMaxSteps = 5, pNodes = 3000;
     public String pBeam = "6,4,3,2";

@@ -24,7 +24,7 @@ class HuntAdviceTest {
     }
 
     @Test void schemaFileMatchesTheCode() throws IOException {
-        assertEquals(HuntSchema.text(), Files.readString(Path.of(HuntSchema.FILE)), "run: java lastnative.goap.HuntSchema, then tools/train/make_test_fixture.py if the schema changed");
+        assertEquals(HuntSchema.text().replace("\r", ""), Files.readString(Path.of(HuntSchema.FILE)).replace("\r", ""), "run: java lastnative.goap.HuntSchema, then tools/train/make_test_fixture.py if the schema changed");
         assertEquals(HuntBrain.KINDS, HuntSchema.ACTIONS);
     }
 

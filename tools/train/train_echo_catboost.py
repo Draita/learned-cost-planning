@@ -151,6 +151,8 @@ def main():
     ap.add_argument('--l2', type=float, default=10.0)
     ap.add_argument('--threads', type=int, default=-1)
     ap.add_argument('--min-rows', type=int, default=500)
+    ap.add_argument('--folds', type=int, default=0, help='>1: gate on ALL worlds of the latest generation, out of fold (K world folds, each fit on every other row), '
+                    'instead of one hashed world split; the exported model is then fit on all rows. Steadier than a few held-out worlds')
     ap.add_argument('--refit', action='store_true', help='export a model refit on all rows (no held-out) once the gate has passed')
     args = ap.parse_args()
     metrics_path = Path(args.metrics) if args.metrics else Path(args.out).with_suffix('.metrics.json')
@@ -184,27 +186,48 @@ def main():
     uniq, inverse, counts = np.unique(worlds, return_inverse=True, return_counts=True)
     if args.balance_worlds:
         w = w * (len(y) / len(uniq)) / counts[inverse]
-    held_world = np.array([is_held(k, args.seed, args.holdout) for k in uniq])
-    if held_world.all() or not held_world.any():  # tiny runs: hold out the last world so there is a test and a train split
-        held_world[:] = False
-        held_world[len(uniq) - 1] = True
-    held = held_world[inverse]
-    tr, te = ~held, held
     X = design(x, acts, len(actions))
-    if len(set(y[tr])) < 2 or te.sum() == 0 or len(set(y[te])) < 2:
-        finish(4, 'too_little_data', 'train split needs both classes and the held-out split needs both too; collect more worlds')
-
     params = dict(loss_function='Logloss', iterations=args.iterations, depth=args.depth, learning_rate=args.learning_rate,
                   l2_leaf_reg=args.l2, random_seed=args.seed, verbose=False, thread_count=args.threads)
-    model = CatBoostClassifier(**params).fit(X[tr], y[tr], sample_weight=w[tr])
-    p = model.predict_proba(X[te])[:, 1]
-    base_rate = float(np.average(y[tr], weights=w[tr]))
+    if args.folds > 1:
+        # every world of the latest generation is scored by a model that never saw it (nor, for --prev, did the previous model: it predates them)
+        te = gen == last
+        lw = sorted(set(worlds[te]), key=lambda k: hashlib.md5(f'{args.seed}|{k}'.encode()).hexdigest())
+        fold = {k: i % args.folds for i, k in enumerate(lw)}
+        fo = np.array([fold.get(k, -1) for k in worlds])
+        p_all, base_all = np.full(len(y), np.nan), np.full(len(y), np.nan)
+        for f in range(min(args.folds, len(lw))):
+            tf, ff = fo != f, fo == f
+            if len(set(y[tf])) < 2:
+                finish(4, 'too_little_data', 'a fold has one class only; collect more worlds')
+            p_all[ff] = CatBoostClassifier(**params).fit(X[tf], y[tf], sample_weight=w[tf]).predict_proba(X[ff])[:, 1]
+            base_all[ff] = np.average(y[tf], weights=w[tf])
+        tr = ~te
+        if len(set(y[te])) < 2 or len(lw) < 2:
+            finish(4, 'too_little_data', 'the latest generation needs both classes and two worlds; collect more worlds')
+        held_world = np.isin(uniq, lw)
+        p, const_p = p_all[te], base_all[te]
+        model = None  # fit on all rows only once the gate has passed
+        base_rate = float(np.average(y, weights=w))
+    else:
+        held_world = np.array([is_held(k, args.seed, args.holdout) for k in uniq])
+        if held_world.all() or not held_world.any():  # tiny runs: hold out the last world so there is a test and a train split
+            held_world[:] = False
+            held_world[len(uniq) - 1] = True
+        held = held_world[inverse]
+        tr, te = ~held, held
+        if len(set(y[tr])) < 2 or te.sum() == 0 or len(set(y[te])) < 2:
+            finish(4, 'too_little_data', 'train split needs both classes and the held-out split needs both too; collect more worlds')
+        model = CatBoostClassifier(**params).fit(X[tr], y[tr], sample_weight=w[tr])
+        p = model.predict_proba(X[te])[:, 1]
+        base_rate = float(np.average(y[tr], weights=w[tr]))
+        const_p = np.full(te.sum(), base_rate)
     ll = logloss(y[te], p, w[te])
     ll_flat = logloss(y[te], p)
-    const_ll = logloss(y[te], np.full(te.sum(), base_rate), w[te])
-    const_flat = logloss(y[te], np.full(te.sum(), base_rate))
+    const_ll = logloss(y[te], const_p, w[te])
+    const_flat = logloss(y[te], const_p)
     metrics.update(worlds=int(len(uniq)), held_out_worlds=int(held_world.sum()), train_rows=int(tr.sum()), held_out_rows=int(te.sum()),
-                   success_rate_train=base_rate, half_life=args.half_life, balance_worlds=args.balance_worlds,
+                   success_rate_train=base_rate, half_life=args.half_life, balance_worlds=args.balance_worlds, folds=args.folds,
                    held_out_logloss=ll, held_out_logloss_unweighted=ll_flat, const_logloss=const_ll, const_logloss_unweighted=const_flat,
                    held_out_auc=auc(y[te], p))
     print(f'rows {len(y)} over {len(gens)} generation(s), worlds {len(uniq)} (held out {int(held_world.sum())}), success rate {base_rate:.3f}')
@@ -225,7 +248,7 @@ def main():
     if prev_ll is not None and ll >= prev_ll:
         finish(3, 'kept_previous', 'gate: the model does not beat the previous model on held-out worlds; previous model kept')
 
-    final = CatBoostClassifier(**params).fit(X, y, sample_weight=w) if args.refit else model
+    final = model if model is not None and not args.refit else CatBoostClassifier(**params).fit(X, y, sample_weight=w)
     tmp = Path(args.out).with_suffix('.tmp.json')
     final.save_model(str(tmp), format='json')
     doc = json.loads(tmp.read_text(encoding='utf-8'))
@@ -237,7 +260,7 @@ def main():
     metrics['export_max_abs_error'] = err
     if err > 1e-6:
         finish(1, 'export_mismatch', f'exported JSON differs from catboost predictions by {err:g}')
-    finish(0, 'pass_const' if prev_ll is None else 'pass_prev', f'saved {args.out} ({"refit on all rows" if args.refit else "train split"})')
+    finish(0, 'pass_const' if prev_ll is None else 'pass_prev', f'saved {args.out} ({"refit on all rows" if args.refit or args.folds > 1 else "train split"})')
 
 
 if __name__ == '__main__':

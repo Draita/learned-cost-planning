@@ -64,6 +64,27 @@ class PlayerGoapV2Test {
         assertTrue(label(act, at, new long[] {30, 90}, new double[] {-.5, -1}, .985, base)[0] == false);
     }
 
+    @Test void valueBaselineLearnsTheTimeInRoundValue() {
+        Value v = new Value();
+        Random r = new Random(3);
+        for (int i = 0; i < 3000; i++) { double t = r.nextDouble(); v.fit(t, 2 - 4 * t + 3 * t * t + .1 * r.nextGaussian()); }
+        assertEquals(2 - 2 + .75, v.v(.5), .05, "V(t) recovers the value curve");
+        Value c = v.copy(); c.fit(0, 100);
+        assertNotEquals(c.w[0], v.w[0], "copy is independent");
+    }
+
+    @Test void stillPlayerAtTheBottomOfAWaterPitSwimsUpInsteadOfDrowning() {
+        Arena a = arena("\"ticks\":10");
+        Player p = a.players.get(0);
+        int bx = p.pos.bx(), by = p.pos.by(), bz = p.pos.bz();
+        for (int x = bx - 3; x <= bx + 3; x++) for (int z = bz - 3; z <= bz + 3; z++) for (int y = by - 5; y < by; y++) a.room.set(x, y, z, Room.WATER);
+        p.ph.y = by - 5; p.pos = p.ph.pos(); p.wx = p.wz = 0;
+        double hp = p.hp; boolean surfaced = false;
+        for (int t = 0; t < 900; t++) { p.finish(p.pos); surfaced |= p.ph.air == Phys.AIR && p.pos.y() > by - 3; }
+        assertTrue(surfaced, "head came out of the water");
+        assertEquals(hp, p.hp, 1e-9, "no drowning damage");
+    }
+
     @Test void weightsMoveAlongThePerturbationWhenTheRoundBeatsTheMean() {
         Arena a = arena("\"ticks\":10,\"playerV2\":true,\"pTuneSigma\":.2,\"pTuneLr\":.1");
         PlayerGoap gp = a.players.get(0).gp;

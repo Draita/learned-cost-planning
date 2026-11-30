@@ -56,14 +56,14 @@ final class PlayerGoap {
 
     static Goap.Plan<Integer> plan2(int facts, double[] prio, double[] costs) { return Goap.plan(facts, goals(prio), actions2(costs), s -> 1.0, 6, 300, 50_000_000L); }
     /** Planner cost counters over all arenas of the JVM (plan calls, child states, wall ns, v2 passes cut by the clock / by the node cap, plan calls with a clock cut, sum of the depth returned). */
-    static final java.util.concurrent.atomic.AtomicLong[] PS = new java.util.concurrent.atomic.AtomicLong[8];
+    static final java.util.concurrent.atomic.AtomicLong[] PS = new java.util.concurrent.atomic.AtomicLong[10];
     static { for (int i = 0; i < PS.length; i++) PS[i] = new java.util.concurrent.atomic.AtomicLong(); }
-    static final int PS_PLANS = 0, PS_CHILDREN = 1, PS_NANOS = 2, PS_CUT = 3, PS_NODECAP = 4, PS_TIMEOUTS = 5, PS_DEPTH = 6, PS_PASSES = 7;
+    static final int PS_PLANS = 0, PS_CHILDREN = 1, PS_NANOS = 2, PS_CUT = 3, PS_NODECAP = 4, PS_TIMEOUTS = 5, PS_DEPTH = 6, PS_PASSES = 7, PS_LEARN = 8, PS_ADV = 9;
     static void psReset() { for (var x : PS) x.set(0); }
     static String psReport() {
         double n = Math.max(1, PS[PS_PLANS].get());
-        return String.format("plans=%d children/plan=%.0f ms/plan=%.3f passes/plan=%.2f depth/plan=%.2f cutPasses=%d nodeCapPasses=%d timeoutPlans=%d", PS[PS_PLANS].get(), PS[PS_CHILDREN].get() / n, PS[PS_NANOS].get() / n / 1e6,
-            PS[PS_PASSES].get() / n, PS[PS_DEPTH].get() / n, PS[PS_CUT].get(), PS[PS_NODECAP].get(), PS[PS_TIMEOUTS].get());
+        return String.format("plans=%d children/plan=%.0f ms/plan=%.3f passes/plan=%.2f depth/plan=%.2f cutPasses=%d nodeCapPasses=%d timeoutPlans=%d learnMs=%.0f advMs=%.0f", PS[PS_PLANS].get(), PS[PS_CHILDREN].get() / n, PS[PS_NANOS].get() / n / 1e6,
+            PS[PS_PASSES].get() / n, PS[PS_DEPTH].get() / n, PS[PS_CUT].get(), PS[PS_NODECAP].get(), PS[PS_TIMEOUTS].get(), PS[PS_LEARN].get() / 1e6, PS[PS_ADV].get() / 1e6);
     }
 
     /** Beam widths from a comma list: entry k = how many actions step k+2 may choose from; the last entry repeats. */
@@ -196,7 +196,7 @@ final class PlayerGoap {
     // ---- learned state (per Arena, kept across rounds; PlayerGoap itself is one round) ----
     record Row(int a, float[] x, boolean good) {}
     static final class Mod { final MoaCost macro, micro; Mod(MoaCost a, MoaCost b) { macro = a; micro = b; } }
-    record Snap(Mod mod, double[] mb, double[] ub, int[] mn, int[] un, List<Row> mrows, List<Row> urows, int rounds, int version, double[] th, double[] rs) {}
+    record Snap(Mod mod, double[] mb, double[] ub, int[] mn, int[] un, List<Row> mrows, List<Row> urows, int rounds, int version, double[] th, double[] rs, Value mv, Value uv) {}
 
     static final Map<Arena, Brain> BRAINS = Collections.synchronizedMap(new WeakHashMap<>());
     static Brain brain(Arena a) { return BRAINS.computeIfAbsent(a, k -> new Brain(a.c)); }
@@ -242,33 +242,42 @@ final class PlayerGoap {
         double eps() { return frozen || !c.pLearn ? 0 : Math.max(.03, c.epsilon * Math.pow(c.epsDecay, rounds)); }
 
         /** Deep copy of everything learned (the models are rebuilt, never mutated, so they are shared). */
-        Snap snapshot() { return new Snap(mod, mb.clone(), ub.clone(), mn.clone(), un.clone(), List.copyOf(mrows), List.copyOf(urows), rounds, version, theta.clone(), rs.clone()); }
+        Snap snapshot() { return new Snap(mod, mb.clone(), ub.clone(), mn.clone(), un.clone(), List.copyOf(mrows), List.copyOf(urows), rounds, version, theta.clone(), rs.clone(), mv == null ? null : mv.copy(), uv == null ? null : uv.copy()); }
 
         void restore(Snap s) {
             mod = s.mod(); mb = s.mb().clone(); ub = s.ub().clone(); mn = s.mn().clone(); un = s.un().clone();
-            mrows = new ArrayList<>(s.mrows()); urows = new ArrayList<>(s.urows()); rounds = s.rounds(); version = s.version(); theta = s.th().clone(); rs = s.rs().clone();
+            mrows = new ArrayList<>(s.mrows()); urows = new ArrayList<>(s.urows()); rounds = s.rounds(); version = s.version(); theta = s.th().clone(); rs = s.rs().clone(); mv = s.mv() == null ? null : s.mv().copy(); uv = s.uv() == null ? null : s.uv().copy();
         }
+
+        /** Learned time-in-round values (macro, micro decisions): the baseline a decision's return is compared with. */
+        Value mv, uv;
 
         void absorb(int[] act, long[] at, long[] et, double[] er, float[][] x, double gamma, List<Row> rows, double[] base, int[] cnt) {
             if (act.length == 0) return;
             double[] g = returns(at, et, er, gamma);
-            // advantage within the round: the round's ending is shared by all its decisions, so it cancels; a decision is good when it beat
-            // the player's other decisions of this round by more than this action's running baseline (else the label is just "how the round ended")
-            double mean = java.util.Arrays.stream(g).average().orElse(0);
-            for (int i = 0; i < act.length; i++) g[i] -= mean;
-            for (int i = 0; i < act.length; i++) rows.add(new Row(act[i], x[i], g[i] > base[act[i]]));
-            if (rows == mrows && c.playerV2) outcomes(rows.subList(rows.size() - act.length, rows.size()));
-            for (int i = 0; i < act.length; i++) { int a = act[i]; double al = Math.max(.02, 1.0 / (cnt[a] + 1)); base[a] += al * (g[i] - base[a]); }
+            // label = the decision's short return (gamma = pGamma) beat this world's learned time-in-round value V(t), centred within the round. The old baseline
+            // (round mean + running per-action mean) left the label "how early in the round" (first decile .73 good, last .24) and a per-world label rate from .15
+            // to .84: neither is in x, so held-out worlds scored below the constant. A V over x as well, fit per world, residualises x away (held-out AUC < .5).
+            boolean macro = rows == mrows;
+            Value v = macro ? mv : uv;
+            if (v == null) { v = new Value(); if (macro) mv = v; else uv = v; }
+            double[] vs = new double[act.length];
+            for (int i = 0; i < act.length; i++) v.fit((at[i] - at[0]) / (double) c.roundTicks, g[i]);
+            double m = 0;
+            for (int i = 0; i < act.length; i++) { vs[i] = v.v((at[i] - at[0]) / (double) c.roundTicks); m += (g[i] - vs[i]) / act.length; }
+            for (int i = 0; i < act.length; i++) { vs[i] += m; rows.add(new Row(act[i], x[i], g[i] > vs[i])); }
+            if (macro && c.playerV2) outcomes(rows.subList(rows.size() - act.length, rows.size()), g, at, vs);
             if (rows.size() > 8000) rows.subList(0, 2000).clear();
         }
 
         void retrain() { mod = new Mod(advice() != null ? mod.macro : fit(mrows, acts(c), c.playerV2 ? MF2 : MF), fit(urows, MICRO, UF)); version++; }
 
         /** This round's macro outcomes: the live residual correction learns them, and (-Darena.playerDir) an append-only training journal gets them (MoaCost row format; never rotated, unlike a MoaCost window). */
-        private void outcomes(List<Row> rs) {
+        private void outcomes(List<Row> rs, double[] g, long[] at, double[] vs) {
             StringBuilder sb = pjournal == null ? null : new StringBuilder();
             Row prev = null;
-            for (Row r : rs) {
+            for (int i = 0; i < rs.size(); i++) {
+                Row r = rs.get(i);
                 String kind = ACTS2.get(r.a());
                 settle(kind, dbl(r.x()), r.good());
                 boolean dup = prev != null && prev.a() == r.a() && prev.good() == r.good() && java.util.Arrays.equals(prev.x(), r.x()); // one row per repeated decision
@@ -276,6 +285,7 @@ final class PlayerGoap {
                 if (sb != null && !dup) {
                     var j = row(1, kind, r.x(), r.good());
                     j.addProperty("run", c.variant + "-" + c.seed); j.addProperty("round", rounds); j.addProperty("model", modelName);
+                    j.addProperty("ret", (float) g[i]); j.addProperty("val", (float) vs[i]); j.addProperty("t", at[i] - at[0]);
                     sb.append(j).append("\n");
                 }
             }
@@ -311,6 +321,22 @@ final class PlayerGoap {
                 Files.writeString(f, row + "\n", StandardOpenOption.APPEND);
             } catch (IOException e) { /* a lost row only costs a data point */ }
         }
+    }
+
+    /** A world's value of a decision by time in round t (0..1): V(t) = w . (1, t, t^2), recursive least squares with forgetting (memory ~ 1 / (1 - LAMBDA) decisions). */
+    static final class Value {
+        static final double LAMBDA = .9998, P0 = 100;
+        final double[] w = new double[3], z = new double[3], pz = new double[3];
+        final double[][] P = new double[3][3];
+        Value() { for (int i = 0; i < 3; i++) P[i][i] = P0; }
+        private double[] z(double t) { z[0] = 1; z[1] = t; z[2] = t * t; return z; }
+        double v(double t) { z(t); return w[0] + w[1] * z[1] + w[2] * z[2]; }
+        void fit(double t, double g) {
+            double e = g - v(t), den = LAMBDA;
+            for (int i = 0; i < 3; i++) { pz[i] = P[i][0] * z[0] + P[i][1] * z[1] + P[i][2] * z[2]; den += z[i] * pz[i]; }
+            for (int i = 0; i < 3; i++) { w[i] += pz[i] / den * e; for (int j = 0; j < 3; j++) P[i][j] = (P[i][j] - pz[i] * pz[j] / den) / LAMBDA; }
+        }
+        Value copy() { Value c = new Value(); System.arraycopy(w, 0, c.w, 0, 3); for (int i = 0; i < 3; i++) System.arraycopy(P[i], 0, c.P[i], 0, 3); return c; }
     }
 
     static double[] dbl(float[] x) { double[] d = new double[x.length]; for (int i = 0; i < d.length; i++) d[i] = x[i]; return d; }
@@ -448,7 +474,7 @@ final class PlayerGoap {
     }
 
     // ---------- planning ----------
-    private double[] costs(int f, float[] x) {
+    private double[] costs(int f, float[] x, double[] fac) {
         double foes = 0; for (Th h : active) if (Echo.flat(h.pos, p.pos) < 14) foes += h.e.hp01();
         double[] c0 = baseCosts(dLoot, dExit, foes, has(f, LO), blocksLeft, danger(p.pos, p.goal, false), danger(p.pos, exit(), false), a.c.lootTicks / 20.0);
         if (v2) { // shelter = three planner actions: priors in seconds, the closer the Echo the longer building takes (it arrives meanwhile)
@@ -456,34 +482,42 @@ final class PlayerGoap {
             c0[SHELTER] = 7 + .5 * Math.max(0, 12 - nd); c0[PIL2] = 7 + Math.max(0, 9 - nd); c0[BARR2] = 6;
             c0[SHOOT2] = 3 + (p.arrows < 4 ? 2 : 0); c0[FIRE2] = 4; c0[PEARL2] = 5; c0[FENCE2] = 5; c0[DOOR2] = 5.5; // priors in seconds; the learner scales them
         }
-        double[] xx = dbl(x);
         for (int i = 0; i < c0.length; i++) {
             double m = i >= 12 ? 1 : mult[i < mult.length ? i : SHELTER];
             if (v2) m *= wt[thCost(i)];
-            if (use.macro != null) m *= 2 - use.macro.factor(acts(c).get(i), xx);
+            if (fac != null) m *= 2 - fac[i];
             if (learning) m = Math.max(.3, m - Math.min(.45, .35 * Math.sqrt(Math.log(2 + br.mdec) / (1 + br.mn[i]))));
             c0[i] *= m;
         }
         return c0;
     }
 
-    /** The macro learner's factor per planner action (the ranking of later planning steps), null while the model is untrusted (none, or every factor is exactly 1). */
-    private double[] rank(float[] x) {
+    /** The macro learner's factor per planner action, asked once per replan (costs and ranking share it); null without a learner. */
+    private double[] factors(float[] x) {
         if (use.macro == null) return null;
-        double[] xx = dbl(x), r = new double[ACTS2.size()];
-        boolean any = false;
-        for (int i = 0; i < r.length; i++) { r[i] = use.macro.factor(ACTS2.get(i), xx); any |= r[i] != 1; }
-        return any ? r : null;
+        List<String> n = acts(c);
+        double[] xx = dbl(x), r = new double[n.size()];
+        for (int i = 0; i < r.length; i++) r[i] = use.macro.factor(n.get(i), xx);
+        return r;
+    }
+
+    /** The ranking of later planning steps: the factors, null while the model is untrusted (none, or every factor is exactly 1). */
+    static double[] rank(double[] fac) {
+        if (fac == null) return null;
+        for (double v : fac) if (v != 1) return fac;
+        return null;
     }
 
     private void replan(long t, int f) {
+        long a0 = System.nanoTime();
         float[] x = macroX(t);
-        double[] cs = costs(f, x);
+        double[] fac = factors(x), cs = costs(f, x, fac), rk = v2 ? rank(fac) : null;
+        PS[PS_ADV].addAndGet(System.nanoTime() - a0);
         double[] pr = prio(pers, f, c.escape, v2 ? wt : null);
         double urg = c.pUrgency ? 1 + (v2 ? Math.min(3 * wt[TH_URG_CAP], (t - t0) / (900.0 * wt[TH_URG_RATE])) : Math.min(3, (t - t0) / 900.0)) : 1; // stalemate breaker: the longer the round, the more the loot and exit outweigh hiding
         pr[0] *= urg; pr[1] *= urg; pr[2] /= Math.sqrt(urg);
         cs[SHELTER] *= urg; cs[BREAK] *= Math.sqrt(urg); cs[KITE] *= Math.sqrt(urg);
-        var plan = v2 ? planDeep(f, pr, cs, c.pMaxSteps, beams(c.pBeam), c.pNodes, c.pPlanMs, rank(x)) : plan(f, pr, cs);
+        var plan = v2 ? planDeep(f, pr, cs, c.pMaxSteps, beams(c.pBeam), c.pNodes, c.pPlanMs, rk) : plan(f, pr, cs);
         int pick = plan == null || plan.steps().isEmpty() ? (!hasLoot ? (has(f, AL) ? GRAB : GO_LOOT) : c.escape ? GO_EXIT : GRAB) : acts(c).indexOf(plan.steps().get(0).name());
         if (learning && br.rng.nextDouble() < br.eps()) {
             var acts = v2 ? actions2(cs) : actions(cs); List<Integer> ok = new ArrayList<>();
@@ -989,6 +1023,7 @@ final class PlayerGoap {
             for (int i = 0; i < et.length; i++) { et[i] = evT.get(ord[i]); er[i] = evR.get(ord[i]); }
         } else for (int i = 0; i < et.length; i++) { et[i] = evT.get(i); er[i] = evR.get(i); }
         if (learning) {
+            long l0 = System.nanoTime();
             double gm = v2 ? c.pGamma : c.gamma;
             br.absorb(mDec.stream().mapToInt(Dec::a).toArray(), mDec.stream().mapToLong(Dec::t).toArray(), et, er, mDec.stream().map(Dec::x).toArray(float[][]::new), gm, br.mrows, br.mb, br.mn);
             br.absorb(uDec.stream().mapToInt(Dec::a).toArray(), uDec.stream().mapToLong(Dec::t).toArray(), et, er, uDec.stream().map(Dec::x).toArray(float[][]::new), gm, br.urows, br.ub, br.un);
@@ -996,6 +1031,7 @@ final class PlayerGoap {
             br.rounds++;
             if (br.rounds % c.retrainEvery == 0) br.retrain();
             if (c.league && br.rounds % c.leagueEvery == 0) br.league.add(br.snapshot());
+            PS[PS_LEARN].addAndGet(System.nanoTime() - l0);
         }
         String out = died ? "dead" : p.escaped ? "escaped" : hasLoot ? "looted" : "timeout";
         StringBuilder row = new StringBuilder();

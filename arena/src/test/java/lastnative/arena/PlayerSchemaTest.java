@@ -23,7 +23,7 @@ class PlayerSchemaTest {
     }
 
     @Test void schemaFileMatchesTheCode() throws IOException {
-        assertEquals(PlayerSchema.text(), Files.readString(Path.of(PlayerSchema.FILE)), "run: java lastnative.arena.PlayerSchema, then tools/train/make_test_fixture.py player if the schema changed");
+        assertEquals(PlayerSchema.text().replace("\r", ""), Files.readString(Path.of(PlayerSchema.FILE)).replace("\r", ""), "run: java lastnative.arena.PlayerSchema, then tools/train/make_test_fixture.py player if the schema changed");
         assertEquals(PlayerGoap.ACTS2, PlayerSchema.ACTIONS);
         assertEquals(PlayerGoap.MF2, PlayerSchema.NAMES.size());
     }
