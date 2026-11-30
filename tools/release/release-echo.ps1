@@ -24,7 +24,7 @@ if ($Train) {
 }
 
 if ($BrainDir) {
-    $src = Get-ChildItem $BrainDir -Recurse -Filter 'echo-moa-hunter.csv' | Where-Object { $_.FullName -notmatch '\\arena\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $src = Get-ChildItem $BrainDir -Recurse -Filter 'echo-moa-hunter.csv' | Where-Object { $_.FullName -notmatch '\\(arena|showcase)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1   # a world journal of the latest generation, not the 3-round showcase brain
     if (-not $src) { throw "No echo-moa-hunter.csv under $BrainDir" }
     New-Item -ItemType Directory -Force $res | Out-Null
     Get-ChildItem $res -Filter 'echo-*' | Where-Object Name -ne 'echo-hunt-catboost.json' | Remove-Item   # no stale journal (.1) from an older brain
@@ -35,7 +35,7 @@ if ($BrainDir) {
 }
 
 # CatBoost hunter model (tools/train/train-loop.ps1 writes echo-hunt-catboost.json in its run folder): ships in the jar next to the brain CSVs.
-# The mod uses it only with -Decho.advisor=catboost (default stays MoaCost); a missing file changes nothing.
+# The mod advises with it by default (-Decho.advisor=moa turns it off); a missing or mismatched file falls back to MoaCost.
 if ($BrainDir) {
     $m = Get-ChildItem $BrainDir -Recurse -Filter 'echo-hunt-catboost.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     New-Item -ItemType Directory -Force $res | Out-Null

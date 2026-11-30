@@ -41,7 +41,7 @@ public final class HuntPlanner {
     /** Live guard only: NODES is the real, deterministic bound. A search the clock cuts short is counted in timedOut and logged. */
     public static long NANOS = 50_000_000L; // the mod lowers it (Session): a live tick has 50 ms for everything
     /** Explore leans towards fresh spots near the last sighting: this much cost per block of distance. */
-    static final double LEAN = .02, CAUTION = 25, AVOID_DIST = 16, PURSUE_DIST = 6, SWITCH = .25, PEEK_MIN = 8, PEEK_MARGIN = 10;
+    static final double LEAN = .02, PURSUE_DIST = 6, SWITCH = .25, PEEK_MIN = 8, PEEK_MARGIN = 10;
 
     private final WorldView world;
     private final Config config;
@@ -128,13 +128,7 @@ public final class HuntPlanner {
         // the executor drops a chase of a player unseen for CHASE_SECONDS: offer an intruder chase only while it can run
         boolean chaseable = hunt == null || hunt.secondsSinceSeen() <= CHASE_SECONDS;
         if (sit.fleeing() && !sit.follow() && q.mayStrike() || intrusion > 0 && q.mayStrike() && chaseable) actions.add(Actions.chase(tune));
-        // repeated deaths against this player (allies cancel them): wait in ambush instead of charging, then keep away
-        int fallen = Math.max(0, deaths.applyAsInt("front") + deaths.applyAsInt("side") + deaths.applyAsInt("behind") - allies);
-        if (fallen >= 2 && sit.prey() != null && !sit.ambush() && !sit.above() && !sit.pursue()) {
-            goals.add(new Goal<>("ambush", CAUTION * Math.min(4, fallen), State::holding));
-            for (int i = 0; i < spots.size(); i++) actions.add(Actions.hold("ambush", spots, i, sit.prey(), tune.get("ambushDist")));
-            if (fallen >= 4) goals.add(new Goal<>("avoid", CAUTION * Math.min(6, fallen), s -> s.hidden() && spots.get(s.at()).pos().dist(sit.prey()) > AVOID_DIST));
-        }
+        // no goal switch on a death count: caution after losses comes from the learned costs (side_deaths, allies features)
         // deaths from a side, allies at hand and intrusion carry no hand-set factor on attack or chase: they are features
         // (side_deaths, allies, intrusion in x()), so the learners find what a charge from a deadly side is worth
         // packmates carry no hand-set bonus or penalty: what a joint strike, a player facing a mate or a crowded spot is worth is

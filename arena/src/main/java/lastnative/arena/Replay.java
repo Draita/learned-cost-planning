@@ -70,6 +70,22 @@ final class Replay {
         return m;
     }
 
+    /** x,z paths of the round for BigViz.room: [0] = player, then one per Echo (up to its death). */
+    private List<double[]> paths() {
+        List<List<Double>> ps = new ArrayList<>(); ps.add(new ArrayList<>());
+        for (Object o : frames) {
+            Object[] f = (Object[]) o; ps.get(0).add((Double) f[1]); ps.get(0).add((Double) f[3]);
+            for (Object e : (List<?>) f[6]) {
+                double[] q = (double[]) e; int id = (int) q[0] + 1;
+                while (ps.size() <= id) ps.add(new ArrayList<>());
+                if (q[6] != 6) { ps.get(id).add(q[1]); ps.get(id).add(q[3]); }
+            }
+        }
+        List<double[]> out = new ArrayList<>();
+        for (List<Double> p : ps) out.add(p.stream().mapToDouble(Double::doubleValue).toArray());
+        return out;
+    }
+
     void end(Arena a, int round, String outcome) {
         if (frames.isEmpty()) return;
         Map<String, Object> d = new LinkedHashMap<>();
@@ -80,6 +96,7 @@ final class Replay {
         try {
             Files.createDirectories(dir);
             Files.writeString(dir.resolve(name), TEMPLATE.replace("%JSON%", G.toJson(d)));
+            BigViz.room(room, dir, prefix + "round-" + round, paths());
             index.removeIf(r -> r[0].equals(name));
             index.add(new String[] {name, String.valueOf(round), outcome, String.valueOf(d.get("ticks")), String.valueOf(gear)});
             StringBuilder b = new StringBuilder("<!doctype html><meta charset=utf-8><title>arena replays</title><body style='background:#111;color:#ddd;font:14px monospace'><h3>Arena replays</h3><table cellpadding=6><tr><th>round<th>outcome<th>ticks<th>gear");

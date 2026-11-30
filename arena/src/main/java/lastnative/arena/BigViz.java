@@ -95,6 +95,64 @@ final class BigViz {
         ImageIO.write(im, "png", file.toFile());
     }
 
+    /** The BigMap look for one Arena room: <name>-terrain.png (biome tint, hill shading, water depth, tree canopies, nests, and the round's
+     *  player/Echo paths when given: [0] = player, rest = Echoes, each x,z,x,z,...) and <name>-slice.png (cross-section through the middle). */
+    static void room(Room r, Path dir, String name, java.util.List<double[]> paths) throws java.io.IOException {
+        int W = r.w, D = r.d, sc = Math.max(2, 800 / Math.max(W, D));
+        BufferedImage im = new BufferedImage(W * sc, D * sc, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < W; i++) for (int k = 0; k < D; k++) {
+            int c = i * D + k, g = r.gh[c], gn = i > 0 && k > 0 ? r.gh[c - D - 1] : g, top = Room.Y0, wet = 0; byte t = Room.AIR;
+            for (int y = Room.Y0 + Room.H - 1; y >= Room.Y0; y--) { byte b = r.at(r.x0 + i, y, r.z0 + k); if (b != Room.AIR) { top = y; t = b; break; } }
+            if (t == Room.WATER) for (int y = top; y >= Room.Y0 && r.at(r.x0 + i, y, r.z0 + k) == Room.WATER; y--) wet++;
+            double sh = Math.max(.45, Math.min(1.3, .8 + (g - Room.FLOOR) / 12.0 * .45 + (gn - g) * .08));
+            int[] bc = BIOME[r.biome[c]];
+            int px = switch (t) {
+                case Room.WATER -> { double q = Math.min(1, wet / 5.0); yield rgb((int) (60 - 40 * q), (int) (120 - 60 * q), (int) (205 - 65 * q)); }
+                case Room.LEAVES -> rgb((int) (30 * sh + (top - g) * 2), (int) (95 * sh + (top - g) * 3), (int) (30 * sh));
+                case Room.LOG -> rgb(70, 50, 25);
+                case Room.LAVA, Room.FIRE -> rgb(240, 110, 20);
+                case Room.STONE -> i == 0 || k == 0 || i == W - 1 || k == D - 1 ? rgb(40, 40, 40) : top >= g ? rgb((int) (150 * sh), (int) (150 * sh), (int) (155 * sh)) : rgb((int) (bc[0] * sh), (int) (bc[1] * sh), (int) (bc[2] * sh));
+                default -> top >= g ? rgb(160, 120, 70) : rgb((int) (bc[0] * sh), (int) (bc[1] * sh), (int) (bc[2] * sh));
+            };
+            for (int a = 0; a < sc; a++) for (int b = 0; b < sc; b++) im.setRGB(i * sc + a, k * sc + b, px);
+        }
+        var g2 = im.createGraphics();
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setStroke(new java.awt.BasicStroke(Math.max(1.5f, sc * .45f), java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+        if (paths != null) for (int n = paths.size() - 1; n >= 0; n--) {
+            double[] p = paths.get(n); if (p.length < 4) continue;
+            g2.setColor(n == 0 ? java.awt.Color.WHITE : new java.awt.Color(230, 40, 40, 190));
+            var pl = new java.awt.geom.Path2D.Double(); pl.moveTo((p[0] - r.x0) * sc, (p[1] - r.z0) * sc);
+            for (int j = 2; j < p.length; j += 2) pl.lineTo((p[j] - r.x0) * sc, (p[j + 1] - r.z0) * sc);
+            g2.draw(pl);
+            int ex = (int) ((p[p.length - 2] - r.x0) * sc), ez = (int) ((p[p.length - 1] - r.z0) * sc), s = Math.max(5, sc * 2);
+            g2.fillOval(ex - s / 2, ez - s / 2, s, s);
+        }
+        g2.setColor(new java.awt.Color(150, 60, 200));
+        for (var v : r.nests) { int s = Math.max(8, sc * 3); g2.fillRect((int) ((v.x() - r.x0) * sc) - s / 2, (int) ((v.z() - r.z0) * sc) - s / 2, s, s); }
+        g2.dispose();
+        ImageIO.write(im, "png", dir.resolve(name + "-terrain.png").toFile());
+        int z = r.z0 + D / 2, ss = Math.max(3, 1000 / W), yt = Room.FLOOR;
+        for (int i = 0; i < W; i++) for (int y = Room.Y0 + Room.H - 1; y > yt; y--) if (r.at(r.x0 + i, y, z) != Room.AIR && i > 0 && i < W - 1) { yt = y; break; }
+        yt = Math.min(Room.Y0 + Room.H - 1, yt + 3); // no empty sky above the tallest tree
+        BufferedImage sl = new BufferedImage(W * ss, (yt - Room.Y0 + 1) * ss, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < W; i++) {
+            int g = r.gh[i * D + D / 2], bio = r.biome[i * D + D / 2];
+            for (int y = Room.Y0; y <= yt; y++) {
+                byte b = r.at(r.x0 + i, y, z);
+                int c = switch (b) {
+                    case Room.STONE -> y == g - 1 ? (bio == Room.DESERT ? rgb(220, 205, 140) : rgb(80, 160, 60)) : y >= g - 3 && y < g ? rgb(115, 80, 50) : rgb(120, 120, 120);
+                    case Room.WATER -> rgb(50, 100, 210); case Room.LOG -> rgb(90, 60, 30); case Room.LEAVES -> rgb(30, 100, 30);
+                    case Room.LAVA, Room.FIRE -> rgb(240, 110, 20);
+                    case Room.AIR -> y < g ? rgb(0, 0, 0) : rgb(170, 210, 245);
+                    default -> rgb(160, 120, 70);
+                };
+                for (int a = 0; a < ss; a++) for (int e = 0; e < ss; e++) sl.setRGB(i * ss + a, (yt - y) * ss + e, c);
+            }
+        }
+        ImageIO.write(sl, "png", dir.resolve(name + "-slice.png").toFile());
+    }
+
     static int rgb(int r, int g, int b) { return (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b)); }
 
     static String html(String title, int size, int region, double sight) {

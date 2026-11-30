@@ -5,6 +5,12 @@ A GOAP (goal-oriented action planning) agent whose action costs are learned onli
 <p align="center"><img src="docs/figures/fig4_replay.gif" width="860"></p>
 <sub>A recorded Arena round, seen from above: the Echo pack hunting the simulated player.</sub>
 
+<p align="center"><img src="docs/figures/fig9_terrain.png" width="560"></p>
+<sub>The terrain of one recorded round (a 160 × 160 arena), shaded by biome and height, with water depth and tree canopies. The white line is the player's path, red lines are Echo paths (each dot is where it ended), and the purple square is the nest.</sub>
+
+<p align="center"><img src="docs/figures/fig9_slice.png" width="860"></p>
+<sub>A cross-section through the middle of the same arena: grass, dirt and stone, ponds, trees, and the caves under the surface.</sub>
+
 ## What it does
 
 - **Plans with a search, not a policy.** Each Echo runs best-first GOAP over a set of actions (13 for the hunter), with beam widths 8, 3 and 2. The search is resumable across ticks, so a long plan is spread over several frames.
@@ -83,6 +89,20 @@ The AUC of about .69 is modest. The model separates good from bad action choices
 
 The simulated player learns with the same machinery. Each player action is labelled by its advantage within the round: the return centred on the round mean, against a running per-action baseline, with repeated identical journal rows dropped. Over run `gen3` (3 generations of 128, 256 and 384 rounds, starting from the `loop30` hunter), player AUC rose from .612 to .653 to .726. It beat the constant baseline in generations 1 and 2, and in generation 2 it also beat the previous model.
 
+### Hunt schema v2
+
+Run `test3-v2` trained the hunter from scratch on hunt schema v2 over 3 generations of 64, 128 and 192 rounds. In schema v2 the hand-set packmate bonuses, the crowding penalty, the side-death charge factor and the death-count ambush and avoid goals are gone. Side deaths, allies at hand and intrusion are learner features instead.
+
+| Generation | Rounds | Kill % | Deaths per kill | Held-out log loss | Constant baseline | Previous model | AUC | Gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 0 | 64 | 45.3 | 1.03 | **.5637** | .6177 | n/a | .721 | pass |
+| 1 | 128 | 57.0 | .58 | **.5784** | .6444 | .6036 | .724 | pass, beats previous |
+| 2 | 192 | 53.1 | .84 | **.5275** | .6369 | .5613 | .764 | pass, beats previous |
+
+The older `loop30` hunter reached an AUC of about .69 and a kill rate of about 40-44 %. The schema v2 hunter scores higher on both, but the signal is early: 3 generations, each short, and a hunter that is still improving. Kill percentage between the two runs is also not a like-for-like comparison, since the player model differs.
+
+![Generation comparison, including test3-v2](docs/figures/fig2_gen_comparison.png)
+
 ### Hunter against a learning player
 
 | Generation | Kill % | Echo deaths per round | Deaths per kill |
@@ -107,7 +127,7 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - **Resumable search.** A search that runs over several ticks keeps the forecasts it started from, so a replan in between can't invalidate a half-finished search.
 - **Planning clock.** The 8 ms target covers the whole decision step: setup, model scoring and search. Measuring only the search hides most of the overruns.
 - **Beliefs age from the moment they're formed.** A last sighting or a heard sound keeps the tick it came from, so waiting on a stale lead runs out instead of being renewed on every replan.
-- **One body model.** The Arena body uses the mod entity's hitbox: it shrinks to 1.4 blocks when crawling, and it reports failure for as long as it stays stuck, so a blocked route gets dropped and learned from.
+- **One body model.** The Arena body uses the mod entity's hitbox: it shrinks to 1.4 blocks when crawling, and it reports failure for as long as it stays stuck, so a blocked route gets dropped and learned from. Spawn cells are centred and need headroom and a path out.
 - **Arena workers** are daemon threads, so a world that crashes can't keep a training run alive.
 
 ## Limitations
@@ -116,6 +136,8 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - About 5 generations of training are behind the shipped brain, and `loop30` is still the best hunter model.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The held-out AUC of about .69 is modest.
+- The player model is unstable across hunter generations. In run `test3-v2` its held-out log loss was .9065, .6521 and .9758 against constant baselines of .7698, .6931 and .6917, with an AUC of .460, .684 and .434. It failed the gate in generations 0 and 2 and passed in generation 1, so the gate kept the previous player model. The cause is not yet known.
+- The schema v2 hunter results rest on 3 short generations. They are an early signal, not a settled gain over `loop30`.
 - About 12 ms of plan-time tail remains from setup.
 - Two tests are known to be flaky: `HuntBrainTest.exploreTargetIsHeldAcrossReplans` and `SiegeTest.deterministicAndSealed`.
 - Pack talk is learned, coordinated roles are not. The Arena's scripted Coop and Siege modes (fixed roles, a fixed trust threshold for answering help) are switched off.
@@ -127,6 +149,8 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - [ ] Measure whether distinct pack roles (flanker, blocker, striker) emerge from the learned pack features and talk, replacing the scripted Coop and Siege modes for good.
 - [ ] Remove the setup-time tail in planning.
 - [ ] Loss weighting for kills.
+- [ ] Player model stability across hunter generations.
+- [ ] Longer `test3-v2`-style runs to confirm the schema v2 hunter against `loop30`.
 
 ## Running it
 

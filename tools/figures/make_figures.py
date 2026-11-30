@@ -9,6 +9,7 @@ from matplotlib.lines import Line2D
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 B = os.path.join(ROOT, "build/brain-train/loop30-20261130")
 B3 = os.path.join(ROOT, "build/brain-train/gen3-20261130")
+B4 = os.path.join(ROOT, "build/brain-train/test3-v2-20261130")
 OUT = os.path.join(ROOT, "docs/figures"); os.makedirs(OUT, exist_ok=True)
 ACC, GREY, DARK, ORG, GRN = "#1f6fd1", "#9aa0a6", "#222222", "#e07b1a", "#2a9d6f"
 plt.rcParams.update({"figure.facecolor": "white", "axes.facecolor": "white", "font.size": 12,
@@ -22,10 +23,13 @@ def rounds(base, g, v): return pd.read_csv(f"{base}/gen-{g:02d}/arena/{v}.rounds
 RUNS = {"loop30": (B, (0, 1)), "gen3": (B3, (0, 1, 2))}
 R = {(n, g): pd.concat([rounds(b, g, "plain"), rounds(b, g, "geared")]) for n, (b, gs) in RUNS.items() for g in gs}
 S = {n: pd.read_csv(f"{b}/summary.csv") for n, (b, gs) in RUNS.items()}
+FR = {**RUNS, "test3v2": (B4, (0, 1, 2))}   # runs shown in the per-generation figures (2, 3)
+SF = {n: pd.read_csv(f"{b}/summary.csv") for n, (b, gs) in FR.items()}
 GC = {0: GREY, 1: ACC, 2: ORG}          # colour = generation
 LAB = {0: "gen-00", 1: "gen-01", 2: "gen-02"}
-RC = {"loop30": ACC, "gen3": ORG}       # colour = run
-RNAME = {"loop30": "loop30 (old player labels)", "gen3": "gen3 (fixed labels, growing rounds)"}
+RC = {"loop30": ACC, "gen3": ORG, "test3v2": GRN}       # colour = run
+RNAME = {"loop30": "loop30 (old player labels)", "gen3": "gen3 (fixed labels, growing rounds)",
+         "test3v2": "test3-v2 (hunt schema v2, hunter from scratch)"}
 
 # 1 learning curve: kill % per round index
 fig, ax = plt.subplots(1, 2, figsize=(W, 4.8), sharey=True)
@@ -42,28 +46,28 @@ title(fig, "Kill rate per round, by generation"); fig.tight_layout(rect=(0, 0, 1
 # 2 generation comparison from summary.csv
 fig, ax = plt.subplots(1, 3, figsize=(W, 4.4))
 for a, (col, t) in zip(ax, [("kill_pct", "Player killed (%)"), ("echo_deaths_per_round", "Echo deaths / round"), ("deaths_per_kill", "Echo deaths per kill")]):
-    for k, n in enumerate(RUNS):
-        d = S[n]; x = d.gen.values + (k - .5) * .38
-        a.bar(x, d[col], .36, color=RC[n], label=RNAME[n])
-        for xi, v in zip(x, d[col]): a.text(xi, v, f"{v:.2f}" if v < 10 else f"{v:.0f}", ha="center", va="bottom", fontsize=9)
+    for k, n in enumerate(FR):
+        d = SF[n]; x = d.gen.values + (k - 1) * .27
+        a.bar(x, d[col], .26, color=RC[n], label=RNAME[n])
+        for xi, v in zip(x, d[col]): a.text(xi, v, f"{v:.2f}" if v < 10 else f"{v:.0f}", ha="center", va="bottom", fontsize=7)
     a.set_title(t, fontsize=11); a.set_xticks([0, 1, 2]); a.set_xticklabels(["gen-00", "gen-01", "gen-02"]); a.grid(axis="x", visible=False)
     a.set_ylim(0, a.get_ylim()[1] * 1.1)
-ax[0].legend(loc="lower left", fontsize=9)
-title(fig, "Per-generation outcome (loop30: 192 rounds/gen; gen3: 128 / 256 / 384 rounds)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig2_gen_comparison.png")
+ax[0].set_ylim(0, 85); ax[0].legend(loc="upper left", fontsize=7)
+title(fig, "Per-generation outcome (loop30: 192 rounds/gen; gen3: 128 / 256 / 384; test3-v2: 64 / 128 / 192)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig2_gen_comparison.png")
 
 # 3 hunter model held-out
 fig, ax = plt.subplots(1, 2, figsize=(W, 4.6))
-for n in RUNS:
-    d = S[n]; ls = "-" if n == "loop30" else "--"; m = "o" if n == "loop30" else "s"
+for n in FR:
+    d = SF[n]; ls = {"loop30": "-", "gen3": "--", "test3v2": ":"}[n]; m = {"loop30": "o", "gen3": "s", "test3v2": "^"}[n]
     ax[0].plot(d.gen, d.heldout_logloss, ls, marker=m, color=ACC, lw=2, label=f"{n} CatBoost")
     ax[0].plot(d.gen, d.const_logloss, ls, marker=m, color=GREY, lw=2, label=f"{n} constant")
     ax[0].plot(d.gen, d.prev_logloss, ls, marker=m, color=ORG, lw=2, label=f"{n} previous model")
     ax[1].plot(d.gen, d.heldout_auc, ls, marker=m, color=RC[n], lw=2, label=RNAME[n])
-ax[0].set_ylabel("held-out log loss (lower is better)"); ax[0].legend(fontsize=8, ncol=2, loc="lower right")
+ax[0].set_ylabel("held-out log loss (lower is better)"); ax[0].legend(fontsize=6, ncol=3, loc="lower right")
 ax[1].axhline(.5, color=GREY, ls=":", lw=1.5); ax[1].text(2, .505, "chance (0.5)", ha="right", va="bottom", color="#666", fontsize=10)
 ax[1].set_ylabel("held-out AUC"); ax[1].set_ylim(.4, .8); ax[1].legend(fontsize=9, loc="lower right")
 for a in ax: a.set_xticks([0, 1, 2]); a.set_xlabel("generation"); a.grid(axis="x", visible=False)
-title(fig, "Hunt-success model on held-out worlds (solid loop30, dashed gen3)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig3_catboost_heldout.png")
+title(fig, "Hunt-success model on held-out worlds (solid loop30, dashed gen3, dotted test3-v2)"); fig.tight_layout(rect=(0, 0, 1, .93)); save(fig, "fig3_catboost_heldout.png")
 
 # 6 player model
 pm = []
@@ -156,6 +160,10 @@ fig.tight_layout(); save(fig, "fig5_plan_timing.png")
 # 4 replay GIF: the Arena viewer's own canvas rendering (headless Edge), see replay_gif.py
 import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from replay_gif import make as replay_make
-show = sorted(glob.glob(os.path.join(ROOT, "build/arena-replays/*showcase*/round-1.html")), key=os.path.getmtime)
-rp = show[-1] if show else os.path.join(ROOT, "build/arena-replays/20261129-190733-fighter_replay/round-1.html")
+rp = os.path.join(B4, "gen-02/showcase/replay/round-0.html")
 print("replay", rp, replay_make(rp, os.path.join(OUT, "fig4_replay.gif")))
+# fig9: BigViz.room terrain + cross-section, written next to every replay round (round-N-terrain.png / -slice.png)
+import shutil
+for k in ("terrain", "slice"):
+    src = rp.replace(".html", "-" + k + ".png")
+    if os.path.exists(src): shutil.copy(src, os.path.join(OUT, "fig9_" + k + ".png")); print("fig9", k, src)
