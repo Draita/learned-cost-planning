@@ -8,6 +8,9 @@ import java.util.*;
  */
 final class ArenaMetrics {
     /** Tools (ArenaConfig.tools): arrows shot / hits, fire placed, lava deaths, pearls thrown / escapes, doors and fences the raider placed; damage sums. */
+    long rocksThrown, rockHits, blocksBroken, blocksClimbed;
+    /** Body side of the verbs: rock windups started / released into a blocked line (no rock) / cut off mid-windup; HUNT_CLIMB ticks, of those at the pillar spot, and at the climbMax cap. */
+    long rockWindups, rockBlocked, rockCut, climbTicks, climbPillarTicks, climbCapped;
     long arrowsShot, arrowHits, firePlaced, lavaDeathsEcho, lavaDeathsPlayer, pearlsUsed, pearlEscapes, doorsPlaced, fencesPlaced;
     double arrowDmg, fireDmgEcho, fireDmgPlayer;
     long ticks, wallNs, detections, deaths, playerDeaths, strikes, hits, backStrikes, simultaneous, replans, plans, talkCalls, territorySteps, hesitations;

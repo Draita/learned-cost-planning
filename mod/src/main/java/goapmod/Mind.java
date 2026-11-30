@@ -121,6 +121,8 @@ final class Mind {
         stuckT = stuck ? stuckT + 1 : 0;
         Intent out = creature.tick(q, done, stuck && (!wasStuck || stuckT % lastnative.goap.HuntBrain.STUCK_REPORT == 0));
         wasStuck = stuck;
+        // the player was lost for LOST_TIMEOUT ticks (out of reach for good, left, logged off): open attempts end unresolved = TIMEOUT, once per loss
+        if (creature.lostFor() > LOST_TIMEOUT) { if (!timedOut) { creature.timeout(); timedOut = true; } } else timedOut = false;
         // not hunting and the brain is not hiding: the exploring, withdrawing or recovering control drives the body
         if (out == null && creature.passive && creature.current() == null) out = behaviour.idle(q, ov.o.tick);
         else if (out == null && issued == null) out = new Intent(Act.WAIT, pos, List.of(), Mode.FREEZE, null, List.of(), null, null, "goap: hold");
@@ -182,7 +184,16 @@ final class Mind {
         s.research.write(row);
     }
 
+    /** Ticks without a sight or hint after which the hunt counts as unresolved (a minute). */
+    static final long LOST_TIMEOUT = 1200;
+    private boolean timedOut;
+
+    /** The hunt ends unresolved (session over): journal what is still open as TIMEOUT. */
+    void endHunt() { if (creature != null) creature.timeout(); }
+
     void build() {
+        if (creature != null) creature.finish(); // a rebuild (config change) is no verdict on the hunt: hits are scored, the rest censored
+        timedOut = false;
         built = key();
         creature = new HuntBrain(ov.o, ov.c, ov.wv, s.mode == Session.Ctl.BOTH ? (snap, sec) -> learned(snap, sec) : null, memory);
         if (s.mode == Session.Ctl.BOTH) creature.live(this::liveView);

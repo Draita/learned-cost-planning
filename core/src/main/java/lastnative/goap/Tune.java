@@ -8,6 +8,8 @@ public final class Tune {
         Map.entry("strikeRange", 11.259), Map.entry("hiddenStrike", 0.699), Map.entry("openStrike", 0.611),
         Map.entry("quietRisk", 2.077), Map.entry("walkRisk", 0.489), Map.entry("replan", 40.0),
         Map.entry("chaseRange", 35.523), Map.entry("fleeSpeed", 0.207), Map.entry("chaseChance", 0.9),
+        // throw / break / climb open a strike like attack does and share its prior (hiddenStrike / openStrike by hidden state); the learners correct it. feint = run off out of sight first
+        Map.entry("feintChance", 1.0),
         Map.entry("ambushPriority", 249.537), Map.entry("ambushDist", 4.132), Map.entry("ambushTicks", 361.7),
         Map.entry("shadowPriority", 65.573), Map.entry("shadowDist", 6.456), Map.entry("shadowHeight", 3.512),
         // a player out of reach, seen within followTicks: keep out of sight at followDist from where they were last seen
@@ -30,7 +32,7 @@ public final class Tune {
         Map.entry("feat", 1.0),
         // signals A and B: meaningless sounds. signalCost = planner cost, signalCooldown ticks between two, signalExplore = chance a
         // plan starts with one when none is chosen, signalRange = blocks a packmate hears it. 0 = off
-        Map.entry("signalOn", 1.0), Map.entry("signalCost", 0.05), Map.entry("signalCooldown", 200.0), Map.entry("signalExplore", 0.03), Map.entry("signalRange", 48.0),
+        Map.entry("signalOn", 1.0), Map.entry("signalCost", 0.05), Map.entry("signalCooldown", 200.0), Map.entry("signalExplore", 0.03), Map.entry("verbExplore", 0.1), Map.entry("signalRange", 48.0),
         // director orders: 1 on, 0 off (the bench compares); a guard waits at most guardMax ticks (10 minutes) at an exit with odds >= guardOdds
         Map.entry("strikeBoost", 1.3), Map.entry("orders", 1.0), Map.entry("guardMax", 12000.0), Map.entry("guardOdds", 0.3),
         // bot players' registration of the creature (bench and craftground prey): a field of noticeEdgeDeg (horizontal), delay = angle part

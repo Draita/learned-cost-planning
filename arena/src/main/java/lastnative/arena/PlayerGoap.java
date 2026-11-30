@@ -26,7 +26,7 @@ final class PlayerGoap {
     // ---- v2 (c.playerV2): slot 8 = dig (was shelter), pillar and barricade appended as planner actions; 4 extra planner facts (blocks left, standing on stone); 4 extra learner features ----
     static final List<String> ACTS2 = List.of("go_loot", "grab_loot", "go_exit", "go_cover", "engage", "kite", "break_los", "eat_safe", "dig", "run_away", "pillar", "barricade",
         "shoot", "light_fire", "pearl", "fence", "door");
-    static final int PIL2 = 10, BARR2 = 11, MF2 = 19, BL2 = 1024, BL3 = 2048, BL4 = 4096, ST = 8192;
+    static final int PIL2 = 10, BARR2 = 11, MF2 = 28, BL2 = 1024, BL3 = 2048, BL4 = 4096, ST = 8192;
     /** Tools (ArenaConfig.tools, v2 only): slots 12-16 of ACTS2 = bow, flint and steel, ender pearl, place fences, place a door; planner facts: arrows left, fire uses left, pearl available, may place fences / doors.
      *  Never set with tools off, so those actions are never applicable then. */
     static final int SHOOT2 = 12, FIRE2 = 13, PEARL2 = 14, FENCE2 = 15, DOOR2 = 16, AR = 1 << 14, FU = 1 << 15, PE = 1 << 16, FN = 1 << 17;
@@ -266,30 +266,31 @@ final class PlayerGoap {
             double m = 0;
             for (int i = 0; i < act.length; i++) { vs[i] = v.v((at[i] - at[0]) / (double) c.roundTicks); m += (g[i] - vs[i]) / act.length; }
             for (int i = 0; i < act.length; i++) { vs[i] += m; rows.add(new Row(act[i], x[i], g[i] > vs[i])); }
-            if (macro && c.playerV2) outcomes(rows.subList(rows.size() - act.length, rows.size()), g, at, vs);
             if (rows.size() > 8000) rows.subList(0, 2000).clear();
         }
 
         void retrain() { mod = new Mod(advice() != null ? mod.macro : fit(mrows, acts(c), c.playerV2 ? MF2 : MF), fit(urows, MICRO, UF)); version++; }
 
-        /** This round's macro outcomes: the live residual correction learns them, and (-Darena.playerDir) an append-only training journal gets them (MoaCost row format; never rotated, unlike a MoaCost window). */
-        private void outcomes(List<Row> rs, double[] g, long[] at, double[] vs) {
+        /** A macro attempt closed: the live residual correction learns its immediate label. */
+        void learnAttempt(String kind, float[] x, boolean ok) { settle(kind, dbl(x), ok); }
+
+        /** This round's scored macro attempts (v2): the MoaCost fallback learns their long-horizon labels, and (-Darena.playerDir) an append-only training
+         *  journal gets them (MoaCost row format, one row per attempt; never rotated, unlike a MoaCost window). base = tick the round began. */
+        void attempts(List<Att> as, long base) {
             StringBuilder sb = pjournal == null ? null : new StringBuilder();
-            Row prev = null;
-            for (int i = 0; i < rs.size(); i++) {
-                Row r = rs.get(i);
-                String kind = ACTS2.get(r.a());
-                settle(kind, dbl(r.x()), r.good());
-                boolean dup = prev != null && prev.a() == r.a() && prev.good() == r.good() && java.util.Arrays.equals(prev.x(), r.x()); // one row per repeated decision
-                prev = r;
-                if (sb != null && !dup) {
-                    var j = row(1, kind, r.x(), r.good());
-                    j.addProperty("run", c.variant + "-" + c.seed); j.addProperty("round", rounds); j.addProperty("model", modelName);
-                    j.addProperty("ret", (float) g[i]); j.addProperty("val", (float) vs[i]); j.addProperty("t", at[i] - at[0]);
-                    sb.append(j).append("\n");
-                }
+            for (Att o : as) {
+                boolean ok = o.late >= .5 ? true : o.late <= -.5 ? false : o.ok;
+                mrows.add(new Row(o.a, o.x, ok));
+                if (sb == null) continue;
+                var j = row(1, ACTS2.get(o.a), o.x, ok);
+                j.addProperty("run", c.variant + "-" + c.seed); j.addProperty("round", rounds); j.addProperty("model", modelName);
+                j.addProperty("t", o.t0 - base); j.addProperty("t_end", o.t1 - base); j.addProperty("value", (float) o.value); j.addProperty("loss", (float) o.loss);
+                j.addProperty("live", o.ok ? "SUCCESS" : "FAILURE"); j.addProperty("late", (float) o.late);
+                j.addProperty("explore", o.explore); j.addProperty("propensity", (float) o.prop);
+                sb.append(j).append('\n');
             }
-            if (sb == null) return;
+            if (mrows.size() > 8000) mrows.subList(0, 2000).clear();
+            if (sb == null || sb.isEmpty()) return;
             try {
                 Files.createDirectories(pjournal.getParent());
                 Files.writeString(pjournal, sb, java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -379,7 +380,27 @@ final class PlayerGoap {
     boolean hasLoot, ended, flipped;
     double nd = 99, dLoot, dExit, prevD = 99, dealtSum, takenSum;
     Vec routeTo, evadeTo;
+    long sideUntil; int side = 1, climbY = Integer.MIN_VALUE; // walk(): stuck recovery
+    long climbAt; int climbFrom; // walk(): last tick the stuck-climb rose, and the height it had then
     float[] curX;
+    /** v2 shelter watch: last tick the shelter made progress (height, phase, blocks, posts), what it had then, damage taken in it (share of max hp), tick it broke / stalled, tick of the last hit from range. */
+    long shProgAt, shFailAt = -1, rangedAt = -1;
+    int shProgY, shProgPhase, shProgPlaced, shProgN;
+    double shHit;
+
+    // ---- per-macro attempts (v2, learning): the HuntBrain TRIAL pattern. One attempt per macro kind at most every TRIAL_GAP ticks, scored TRIAL ticks later
+    // by its own success test minus what it cost: value = (worked ? 1 : NOMISS) - LOSS_W x (health lost in the window, a death = 1); SUCCESS when value >= GOOD.
+    // Round end adds long-horizon credit: a cheap failure followed by the loot / the escape within LONG ticks counts (late = .5^(dt / LONG_HALF)); a success
+    // followed by the player's death within DIE_AFTER ticks does not. The live correction learns the immediate label, the journal the long-horizon one.
+    static final int TRIAL = 200, TRIAL_GAP = 100, LONG = 1200, LONG_HALF = 600, DIE_AFTER = 400, STALL = 40;
+    static final double LOSS_W = 1.5, GOOD = .5, NOMISS = .1;
+    static final class Att {
+        final int a; final float[] x; final long t0; final double prop, d0; final int food0; final boolean explore;
+        double loss, dealt, healed, kills, value, late; boolean got, ok; long t1 = -1;
+        Att(int a, float[] x, long t0, double prop, boolean explore, double d0, int food0) { this.a = a; this.x = x; this.t0 = t0; this.prop = prop; this.explore = explore; this.d0 = d0; this.food0 = food0; }
+    }
+    final List<Att> open = new ArrayList<>(), closed = new ArrayList<>();
+    final long[] triedAt = new long[ACTS2.size()];
 
     PlayerGoap(Player p) {
         this.p = p; a = p.a; c = a.c; br = brain(a);
@@ -391,6 +412,7 @@ final class PlayerGoap {
         bb = pers.equals("base") ? new PlayerBase(this) : null;
         v2 = c.playerV2;
         mixA = new int[acts(c).size()];
+        Arrays.fill(triedAt, Long.MIN_VALUE / 2);
         Arrays.fill(wt, 1.0);
         if (v2) {
             if (learning) { eps = new double[TH_N]; for (int i = 0; i < (c.tools ? TH_N : TH_LEGACY); i++) eps[i] = br.rng.nextBoolean() ? c.pTuneSigma : -c.pTuneSigma; } // tool scales perturbed only with tools on (same random stream otherwise)
@@ -451,6 +473,7 @@ final class PlayerGoap {
             if (blocksLeft >= 3) s |= BL3;
             if (blocksLeft >= 4) s |= BL4;
             if (p.ph.ground && a.room.at(p.pos.bx(), p.pos.by() - 1, p.pos.bz()) == Room.STONE) s |= ST;
+            if (shMode >= 0) s |= BL2 | BL3 | BL4 | (shMode == DIG ? ST : 0); // keeping the running shelter needs no new blocks (any shelter pick = keep it)
             if (c.tools) {
                 if (p.arrows > 0) s |= AR;
                 if (p.fires > 0) s |= FU;
@@ -468,9 +491,30 @@ final class PlayerGoap {
             return flt(Math.min(nd, 40) / 20, hp01(), n10 / 3.0, dLoot / 80, dExit / 80, p.stamina / 100, hasLoot ? 1 : 0, a.room.isDark(p.pos) ? 1 : 0,
                 nd < 4.5 ? 1 : 0, rs, shWasBarr ? rs : 0, Math.min(1, p.recent), shMode >= 0 ? 1 : 0, shMode >= 0 ? blocksLeft / (double) Math.max(1, c.placeBlocks) : 0,
                 c.tools ? p.arrows / (double) Math.max(1, c.quiver) : 0, c.tools ? p.fires / (double) Math.max(1, c.fireUses) : 0, c.tools && p.pearls > 0 && !p.pearlFlying ? 1 : 0,
-                c.tools ? hazardDist() : 1, c.tools && fenced() ? 1 : 0);
+                c.tools ? hazardDist() : 1, c.tools && fenced() ? 1 : 0,
+                // v3: own shelter state, what is known of the Echoes (count, freshness, spread) and of their rocks
+                shMode < 0 ? 0 : holding() ? 1 : .5, shMode < 0 ? 0 : Math.max(-1, Math.min(1, (p.pos.by() - shBase) / 4.0)), shMode < 0 ? 0 : Math.min(1, shHit),
+                shFailAt < 0 ? 0 : Math.max(0, 1 - (t - shFailAt) / 1200.0), Math.min(1, active.size() / 6.0), lastSeenAge(t), spread(), rockNear(),
+                rangedAt < 0 ? 0 : Math.max(0, 1 - (t - rangedAt) / 200.0));
         }
         return flt(Math.min(nd, 40) / 20, hp01(), n10 / 3.0, dLoot / 80, dExit / 80, p.stamina / 100, hasLoot ? 1 : 0, a.room.isDark(p.pos) ? 1 : 0);
+    }
+
+    /** Ticks since the freshest sighting of a known Echo, scaled to 0..1 (1 = none known or 90+ ticks old). */
+    private double lastSeenAge(long t) { double b = 1; for (Th h : active) b = Math.min(b, (t - h.seen) / 90.0); return Math.max(0, b); }
+
+    /** Bearing spread of the known Echoes within 24: 0 = all on one side (or fewer than two), 1 = all around. */
+    private double spread() {
+        double sx = 0, sz = 0; int n = 0;
+        for (Th h : active) { double d = Echo.flat(h.pos, p.pos); if (d > 24 || d < 1e-6) continue; sx += (h.pos.x() - p.pos.x()) / d; sz += (h.pos.z() - p.pos.z()) / d; n++; }
+        return n < 2 ? 0 : 1 - Math.hypot(sx, sz) / n;
+    }
+
+    /** Distance to the nearest rock in flight within 24, scaled to 0..1 (1 = none). */
+    private double rockNear() {
+        double b = 24;
+        for (Arena.Rock r : a.rocks) b = Math.min(b, Math.sqrt((r.x - p.pos.x()) * (r.x - p.pos.x()) + (r.y - p.pos.y() - 1) * (r.y - p.pos.y() - 1) + (r.z - p.pos.z()) * (r.z - p.pos.z())));
+        return b / 24;
     }
 
     // ---------- planning ----------
@@ -519,17 +563,59 @@ final class PlayerGoap {
         cs[SHELTER] *= urg; cs[BREAK] *= Math.sqrt(urg); cs[KITE] *= Math.sqrt(urg);
         var plan = v2 ? planDeep(f, pr, cs, c.pMaxSteps, beams(c.pBeam), c.pNodes, c.pPlanMs, rk) : plan(f, pr, cs);
         int pick = plan == null || plan.steps().isEmpty() ? (!hasLoot ? (has(f, AL) ? GRAB : GO_LOOT) : c.escape ? GO_EXIT : GRAB) : acts(c).indexOf(plan.steps().get(0).name());
+        boolean explored = false; int nOk = 1;
         if (learning && br.rng.nextDouble() < br.eps()) {
             var acts = v2 ? actions2(cs) : actions(cs); List<Integer> ok = new ArrayList<>();
             for (int i = 0; i < acts.size(); i++) if (acts.get(i).pre().test(f) && !(!v2 && i == SHELTER && blocksLeft < 2)) ok.add(i);
-            if (!ok.isEmpty()) pick = ok.get(br.rng.nextInt(ok.size()));
+            if (!ok.isEmpty()) { pick = ok.get(br.rng.nextInt(ok.size())); explored = true; nOk = ok.size(); }
         }
         if (!v2 && c.pHitBack && nd < 4.5 && !(has(f, LO) && has(f, SU)) && !(shMode >= 0)) pick = ENGAGE; // hunters outrun a runner: in strike range, hit back
         if (!v2 && t < forceUntil && forced >= 0 && has(f, TS) && nd >= 4.5) pick = forced;
         if (pick != cur) { cur = pick; eatT = 0; evadeTo = null; routeTo = null; p.way.clear(); p.bowT = 0; }
         mixA[pick]++; p.mix[BUCKET[pick]]++;
         if (learning) { mDec.add(new Dec(t, pick, x)); br.mn[pick]++; br.mdec++; }
+        if (v2 && learning) begin(t, pick, x, explored ? br.eps() / nOk : 1 - br.eps() + br.eps() / Math.max(1, nOk), explored);
         nextPlan = t + (has(f, TS) ? 10 : 20);
+    }
+
+    // ---------- per-macro attempts ----------
+    static boolean shelterKind(int a) { return a == SHELTER || a == PIL2 || a == BARR2 || a == FENCE2 || a == DOOR2; }
+
+    /** Opens an attempt for the macro just picked, unless one of that kind opened within TRIAL_GAP ticks. */
+    private void begin(long t, int a, float[] x, double prop, boolean explore) {
+        if (t - triedAt[a] < TRIAL_GAP) return;
+        triedAt[a] = t;
+        double d0 = a == GO_LOOT || a == GRAB ? dLoot : a == GO_EXIT ? dExit : nd;
+        open.add(new Att(a, x, t, prop, explore, d0, p.foods + p.apples));
+    }
+
+    /** Books this tick into every open attempt (health lost, damage dealt, healing, kills, its own success test) and scores those past their TRIAL. */
+    private void attempts(long t, double dw, double tw, double hw, double kw) {
+        double mh = c.playerHealth;
+        for (Att o : List.copyOf(open)) {
+            o.loss += tw / mh; o.dealt += dw; o.healed += hw; o.kills += kw;
+            o.got |= switch (o.a) {
+                case GO_LOOT -> dLoot < 4 || o.d0 - dLoot >= Math.min(15, o.d0 / 2); // arrived, or closed half the way (at most 15 blocks) in the window
+                case GRAB -> hasLoot;
+                case GO_EXIT -> p.escaped || hasLoot && dExit < 2.5 || o.d0 - dExit >= Math.min(15, o.d0 / 2);
+                case COVER, BREAK -> t - o.t0 >= 40 && sense.vis().isEmpty();
+                case ENGAGE, KITE, SHOOT2, FIRE2 -> o.dealt > 0 || o.kills > 0;
+                case EAT -> o.healed > 0 || p.foods + p.apples < o.food0;
+                case RUN, PEARL2 -> active.isEmpty() || nd >= o.d0 + 6;
+                default -> false; // shelters: scored at the end (no damage taken in the window)
+            };
+            if (t - o.t0 >= TRIAL) close(o, t, false);
+        }
+    }
+
+    /** Scores an attempt: fail = the shelter broke or stalled (no success whatever it got). The live correction learns the label at once. */
+    private void close(Att o, long t, boolean fail) {
+        if (!open.remove(o)) return;
+        boolean worked = !fail && (shelterKind(o.a) ? o.loss < .01 : o.got);
+        o.value = (worked ? 1 : NOMISS) - LOSS_W * Math.min(1, o.loss);
+        o.ok = o.value >= GOOD; o.t1 = t;
+        closed.add(o);
+        br.learnAttempt(ACTS2.get(o.a), o.x, o.ok);
     }
 
     // ---------- tick ----------
@@ -554,12 +640,10 @@ final class PlayerGoap {
         boolean sh0 = shMode >= 0;
         Echo hit = null;
         boolean unfinished = shMode == BARR || shMode == FEN || shMode == DOR || shMode == DIG && shPhase < 2 || shMode == PILLAR && shPhase == 0;
-        if (v2) { // an Echo inside the learned trigger distance while building: the planner / learner chooses keep building (a shelter action) vs fight vs run
-            if (shMode >= 0 && unfinished && nd < 3.5 * wt[TH_ABORT] && t >= shDecideAt) {
-                shDecideAt = t + 20;
-                replan(t, facts());
-                if (cur != SHELTER && cur != PIL2 && cur != BARR2 && cur != FENCE2 && cur != DOOR2) { shMode = -1; shEnd = t; shWasBarr = lastSh == BARR; }
-            }
+        if (v2) {
+            if (tw > 0 && nd > 4.5) rangedAt = t;
+            if (learning) attempts(t, dw, tw, hw, kw);
+            if (shMode >= 0) shelterWatch(t, tw, unfinished);
         } else if (shMode >= 0 && nd < 3.5 && unfinished) { shMode = -1; cur = -1; nextPlan = t; } // unfinished shelter: fight instead
         if (bb != null && bb.control(t)) hit = bb.hit;
         else if (shMode >= 0) hit = shelterTick(t);
@@ -580,6 +664,37 @@ final class PlayerGoap {
         if (p.stamina <= 0) p.exhausted = true; else if (p.exhausted && p.stamina >= 25) p.exhausted = false;
         p.blockT = p.blocking ? p.blockT + 1 : 0;
         return hit;
+    }
+
+    /** v2: a shelter in a hold phase (pillar top, sealed shaft). */
+    boolean holding() { return shMode == PILLAR && shPhase == 1 || shMode == DIG && shPhase == 2; }
+
+    /**
+     * v2 shelter watch. A broken shelter (knocked off the pillar top, the seal over the shaft gone) or one that stopped making progress (a roof over the
+     * pillar, water, a block it cannot place) ends at once as a failed attempt; control goes back to the planner. Otherwise the learned macro values re-decide
+     * keep (any shelter action) vs anything else when an Echo is inside the trigger distance while building, when the player is hurt, and whenever the hold
+     * timer is up. Leaving a hold unhurt (or any shaft) dismantles it the normal way; leaving it hurt drops it.
+     */
+    private void shelterWatch(long t, double tw, boolean unfinished) {
+        shHit += tw / c.playerHealth;
+        int y = p.pos.by();
+        if (y != shProgY || shPhase != shProgPhase || placed != shProgPlaced || shN != shProgN) { shProgY = y; shProgPhase = shPhase; shProgPlaced = placed; shProgN = shN; shProgAt = t; }
+        boolean hold = holding();
+        boolean broken = shMode == PILLAR && shPhase == 1 && y < shBase + 2 || shMode == DIG && shPhase == 2 && a.room.at(p.pos.bx(), y + 2, p.pos.bz()) != Room.STONE;
+        if (broken || !hold && t - shProgAt > STALL) { failShelter(t); return; }
+        if (t < shDecideAt || !(unfinished && nd < 3.5 * wt[TH_ABORT] || tw > 0 || hold && t >= holdUntil)) return;
+        shDecideAt = t + 20;
+        replan(t, facts());
+        if (shelterKind(cur)) return;
+        if (shMode == DIG && shPhase == 2) { shPhase = 3; digAt = t; shN = 0; }
+        else if (shMode == PILLAR && shPhase == 1 && tw <= 0) { shPhase = 2; digAt = t; }
+        else { shMode = -1; shEnd = t; shWasBarr = lastSh == BARR; }
+    }
+
+    /** The shelter broke or stalled: its open attempts fail, the planner takes over this tick. */
+    private void failShelter(long t) {
+        for (Att o : List.copyOf(open)) if (shelterKind(o.a)) close(o, t, true);
+        shFailAt = t; shMode = -1; shEnd = t; shWasBarr = lastSh == BARR; cur = -1; nextPlan = t;
     }
 
     private boolean sprintOk() { return !p.exhausted && p.stamina > (v2 ? 20 * wt[TH_STAM] : 20) && p.food > 6; }
@@ -654,6 +769,22 @@ final class PlayerGoap {
 
     /** Walk to `to` along the (re)planned route; no route (gap, water) = bridge with blocks. */
     void walk(Vec to, boolean flee, long t) {
+        // body stuck against what the grid route calls open (a corner, a leaf ceiling over a step): step aside with a jump, then re-route
+        // from the new cell; no route at all (a shaft, a pit) = climb out on blocks. Without this a player pushed one wall for a whole round.
+        if (p.ph.stuck) {
+            p.ph.still = 0; p.ph.stuck = false;
+            if (p.way.isEmpty() && blocksLeft > 0) { climbY = p.pos.by() + 2; climbFrom = p.pos.by(); climbAt = t; }
+            else { sideUntil = t + 12; side = br.rng.nextBoolean() ? 1 : -1; }
+            p.way.clear(); routeTo = null;
+        }
+        if (climbY > p.pos.by() && blocksLeft > 0) {
+            if (p.pos.by() > climbFrom) { climbFrom = p.pos.by(); climbAt = t; }
+            if (t - climbAt <= STALL) { pillarStep(t, climbY); return; }
+            // the climb rose nothing for STALL ticks (a roof, water): step aside instead and let the planner decide again
+            sideUntil = t + 12; side = br.rng.nextBoolean() ? 1 : -1; p.way.clear(); routeTo = null; nextPlan = t;
+        }
+        climbY = Integer.MIN_VALUE;
+        if (t < sideUntil) { Vec d = new Vec(to.x() - p.pos.x(), 0, to.z() - p.pos.z()).norm(); p.move(new Vec(-d.z() * side, 0, d.x() * side), c.playerWalk); p.jumpReq = p.ph.ground; return; }
         if (p.way.isEmpty() || routeTo == null || routeTo.dist(to) > 3 || t >= repathAt) { p.way.clear(); routeTo = to; repathAt = t + (threatened() ? 25 : 80); p.way.addAll(route(to)); }
         boolean sp = sprintOk() && (flee || dist(to) > (v2 ? 8 * wt[TH_SPRINT_D] : 8));
         if (p.way.isEmpty()) { if (c.pBridge && blocksLeft > 0) bridge(to, t); else { Vec d = new Vec(to.x() - p.pos.x(), 0, to.z() - p.pos.z()).norm(); p.turn(d); p.move(d, c.playerWalk); } return; }
@@ -741,6 +872,8 @@ final class PlayerGoap {
         return true;
     }
 
+    /** A block an Echo changed (break, climb): restored with the player's own changes, in one reverse order, at round end. */
+    void record(int x, int y, int z) { changes.add(new int[] {x, y, z, a.room.at(x, y, z)}); }
     private void restoreBlocks() { for (int i = changes.size() - 1; i >= 0; i--) { int[] ch = changes.get(i); a.room.set(ch[0], ch[1], ch[2], (byte) ch[3]); } changes.clear(); }
 
     // ---------- run away / cover cells ----------
@@ -925,6 +1058,7 @@ final class PlayerGoap {
         else shMode = BARR;
         lastSh = shMode;
         shPhase = 0; shN = 0; shBase = p.pos.by(); digAt = t; holdUntil = t + hold();
+        shHit = 0; shProgAt = t; shProgY = shBase; shProgPhase = 0; shProgPlaced = placed; shProgN = 0;
         return true;
     }
 
@@ -938,8 +1072,8 @@ final class PlayerGoap {
                     if (shN >= 2) shPhase = 1;
                 } else if (shPhase == 1) { if (p.ph.ground && t >= placeAt && place(x, y + 2, z, true, t)) { shPhase = 2; holdUntil = t + hold(); } else if (blocksLeft <= 0) shMode = -1; }
                 else if (shPhase == 2) { // hold: eat when hurt, leave when the Echoes are gone and the hold is up
-                    sealHold(t);
-                    if (t >= holdUntil && nd > leave()) { shPhase = 3; digAt = t; shN = 0; }
+                    if (v2) sealHold(t);
+                    else { sealHold(t); if (t >= holdUntil && nd > leave()) { shPhase = 3; digAt = t; shN = 0; } }
                 } else { // exit: break the seal, pillar up two blocks, walk out
                     if (a.room.at(x, y + 2, z) == Room.STONE) { if (t - digAt >= 16) breakAt(x, y + 2, z, false); return null; }
                     pillarStep(t, shBase);
@@ -948,7 +1082,7 @@ final class PlayerGoap {
             }
             case PILLAR -> {
                 if (shPhase == 0) { pillarStep(t, shBase + 4); if (y >= shBase + 4 || blocksLeft <= 0) { shPhase = 1; holdUntil = t + hold(); } }
-                else if (shPhase == 1) { sealHold(t); if (t >= holdUntil && nd > leave()) { shPhase = 2; digAt = t; } }
+                else if (shPhase == 1) { sealHold(t); if (!v2 && t >= holdUntil && nd > leave()) { shPhase = 2; digAt = t; } }
                 else { // dismantle from the top
                     if (y <= shBase) { shMode = -1; return null; }
                     if (p.ph.ground && t - digAt >= 12) { breakAt(x, y - 1, z, false); digAt = t; }
@@ -1009,6 +1143,24 @@ final class PlayerGoap {
         if (rs[2] < 3) rs[1] = Math.max(rs[1], 25);
     }
 
+    /** Round end (v2): open attempts are scored (a death fails them all; one younger than TRIAL / 2 is censored), then the long-horizon credit
+     *  (see TRIAL) and the journal. */
+    void settleAttempts(long t, boolean died) {
+        for (Att o : List.copyOf(open)) {
+            o.got |= o.a == GO_EXIT && p.escaped || o.a == GRAB && hasLoot; // the round may end on the tick that achieved it
+            if (died) { o.loss = Math.max(o.loss, 1); close(o, t, true); }
+            else if (o.got || t - o.t0 >= TRIAL / 2) close(o, t, false);
+            else open.remove(o);
+        }
+        long goal = p.escaped ? t : tLoot; // the escape happens at round end, the loot at tLoot
+        for (Att o : closed) {
+            if (died && o.ok && t - o.t1 <= DIE_AFTER) o.late = -1;
+            else if (!o.ok && o.loss < .5 && goal > o.t0 && goal - o.t0 <= LONG && !(died && t - goal <= DIE_AFTER)) o.late = Math.pow(.5, (goal - o.t0) / (double) LONG_HALF);
+        }
+        br.attempts(closed, t0 < 0 ? 0 : t0);
+        closed.clear();
+    }
+
     void endRound(boolean died) {
         if (ended) return;
         ended = true;
@@ -1022,10 +1174,11 @@ final class PlayerGoap {
             Arrays.sort(ord, Comparator.comparingLong(evT::get));
             for (int i = 0; i < et.length; i++) { et[i] = evT.get(ord[i]); er[i] = evR.get(ord[i]); }
         } else for (int i = 0; i < et.length; i++) { et[i] = evT.get(i); er[i] = evR.get(i); }
+        if (learning && v2) settleAttempts(t, died);
         if (learning) {
             long l0 = System.nanoTime();
             double gm = v2 ? c.pGamma : c.gamma;
-            br.absorb(mDec.stream().mapToInt(Dec::a).toArray(), mDec.stream().mapToLong(Dec::t).toArray(), et, er, mDec.stream().map(Dec::x).toArray(float[][]::new), gm, br.mrows, br.mb, br.mn);
+            if (!v2) br.absorb(mDec.stream().mapToInt(Dec::a).toArray(), mDec.stream().mapToLong(Dec::t).toArray(), et, er, mDec.stream().map(Dec::x).toArray(float[][]::new), gm, br.mrows, br.mb, br.mn);
             br.absorb(uDec.stream().mapToInt(Dec::a).toArray(), uDec.stream().mapToLong(Dec::t).toArray(), et, er, uDec.stream().map(Dec::x).toArray(float[][]::new), gm, br.urows, br.ub, br.un);
             if (v2) tuneWeights();
             br.rounds++;

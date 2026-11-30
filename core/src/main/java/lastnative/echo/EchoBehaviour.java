@@ -460,23 +460,38 @@ public class EchoBehaviour {
         var sit = new Talk.Situation(uid, h.territory(), pos, p.body().hp(), activity, intent, strategy, prey, facts, kin, seen, lost, hurtNow, crowded,
             now - defeatAt < 200, activity == Activity.HUNT, List.copyOf(inbox));
         inbox.clear();
-        for (var o : h.talk().choose(sit, now)) {
-            var sent = h.say(o, now);
-            if (sent.audible() && !sent.to().isEmpty() && o.signal().urgency >= .8) h.cry();
-        }
+        Fact rider = intent(now);
+        if (rider != null && rider.at().equals(rodeAt) && rider.due() == rodeDue && now - rode < SAY * 5) rider = null; // already delivered recently
+        h.comms().ride(uid, rider);
+        try {
+            for (var o : h.talk().choose(sit, now)) {
+                var sent = h.say(o, now);
+                if (rider != null && sent.status() == Comms.Status.SENT) { delivered(rider, now); rider = null; h.comms().ride(uid, null); }
+                if (sent.audible() && !sent.to().isEmpty() && o.signal().urgency >= .8) h.cry();
+            }
+        } finally { h.comms().ride(uid, null); }
+    }
+
+    private Vec rodeAt; private long rodeDue, rode = Long.MIN_VALUE / 4;
+    private void delivered(Fact f, long now) { rodeAt = f.at(); rodeDue = f.due(); rode = now; }
+
+    /** The intent a SIGHTING carries: the spot the plan strikes from and the tick it plans to strike (aim refreshed now), else the step's target. */
+    private Fact intent(long now) {
+        if (h.issued() == null || activity != Activity.HUNT || prey == null) return null;
+        var aim = h.creature().aim();
+        Fact intent = Fact.observed(uid, "intent", uid, aim != null ? aim.spot() : h.issued().target(), h.dim(), now, 1, 1, SAY * 5, Fact.Source.SEEN);
+        return aim != null ? intent.withDue(aim.strike()) : intent;
     }
 
     /** One audible message: the sighting, where this Echo is going, and its claim on the chase. */
     private void tell(Vec pos, Seen s, long now) {
         List<Fact> told = new ArrayList<>(facts.about(prey).stream().filter(f -> f.source() == Fact.Source.SEEN).toList());
-        if (h.issued() != null) { // the intent: the spot the plan strikes from and the tick it plans to strike (packmates read both), else the step's target
-            var aim = h.creature().aim();
-            Fact intent = Fact.observed(uid, "intent", uid, aim != null ? aim.spot() : h.issued().target(), h.dim(), now, 1, 1, SAY * 5, Fact.Source.SEEN);
-            told.add(aim != null ? intent.withDue(aim.strike()) : intent);
-        }
+        Fact intent = intent(now); // packmates read both the spot and the due
+        if (intent != null) told.add(intent);
         var claim = activity == Activity.HUNT ? new Comms.Claim(prey, "chase", uid, s.pos().dist(pos), now + CALL) : null;
         var sent = h.comms().send(Comms.Msg.of(uid, Comms.Type.SIGHTING, told, claim, now + CALL), new Comms.Listener(uid, h.dim(), pos), h.listeners(), now);
         if (sent.audible()) h.traceOut("SIGHTING");
+        if (intent != null && sent.status() == Comms.Status.SENT) delivered(intent, now);
         if (sent.audible() && !sent.to().isEmpty()) { h.cry(); h.pressure().warn(prey, now); }
     }
 
@@ -503,7 +518,7 @@ public class EchoBehaviour {
             for (var e : facts.kin().all()) {
                 if (e.id().equals(uid) || !e.dim().equals(h.dim()) || now - e.seen() > MATE_FRESH || flat(e.at(), pos) > HEARING || !Activity.HUNT.name().equalsIgnoreCase(e.activity())) continue;
                 Fact f = latest.get(e.id());
-                mates.add(new lastnative.goap.HuntPlanner.Mate(e.at(), f == null ? null : f.at(), f == null || f.due() <= 0 ? -1 : f.due()));
+                mates.add(new lastnative.goap.HuntPlanner.Mate(e.at(), f == null ? null : f.at(), f == null || f.due() <= 0 ? -1 : f.due(), e.health()));
             }
         }
         creature.brain().reserved = taken;

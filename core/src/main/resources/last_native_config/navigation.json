@@ -10,6 +10,7 @@
   "climbFastSpeed": 3.2,
   "hurriedCrawlSpeed": 4.5,
   "climbExposedCost": 20,
+  "crowdCost": 1.5,
   "pathFarRange": 48,
   "pathHeuristicWeight": 2.5,
   "timeWeightCalm": 0.5,

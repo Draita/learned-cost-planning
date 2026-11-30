@@ -17,13 +17,17 @@ import java.util.List;
  * Change NAMES or ACTIONS only by appending and bump VERSION; journal rows shorter than NAMES are padded with NaN (= unknown).
  */
 public final class HuntSchema {
-    public static final int VERSION = 2;
+    public static final int VERSION = 5;
     /** Slot order = HuntPlanner: 0-10 situation, 11-25 candidate (SITUATION .. SITUATION + CANDIDATE), 26 DEPTH (NaN unless beam ranking fills it), 27-29 (v2) side_deaths, allies, intrusion. */
     public static final List<String> NAMES = List.of("dist", "height", "seconds_since_seen", "stared", "hidden", "exposure",
         "pack", "ambush", "above", "fleeing", "own_health",
         "travel_time", "route_exposure", "cover_on_arrival", "evidence_age", "forecast_miss", "reserved",
         "side", "chase_held", "mate_seen", "mate_eta", "mate_spot_dist", "sig_a_0", "sig_a_1", "sig_b_0", "sig_b_1",
-        "depth", "side_deaths", "allies", "intrusion");
+        "depth", "side_deaths", "allies", "intrusion",
+        // v3: terrain around the player and its escape directions (HuntPlanner.terrain)
+        "target_perch", "target_wet", "target_unreachable", "escape_open", "escape_covered", "spot_covers_exit", "spot_guards_exit",
+        // v4: the player's habits, pack state, light and noise (HuntPlanner.x)
+        "habit_perch", "habit_wet", "habit_shelter", "habit_hurt", "mate_hp", "mates_close", "spot_light", "route_loud", "stall_seconds", "rock_ready");
     /** = HuntBrain.KINDS. */
     public static final List<String> ACTIONS = HuntBrain.KINDS;
     public static final String FILE = "configs/schema/hunt_schema.json";

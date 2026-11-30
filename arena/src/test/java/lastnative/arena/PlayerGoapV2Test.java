@@ -125,4 +125,49 @@ class PlayerGoapV2Test {
             else { assertEquals(0L, gp.shDecideAt); assertTrue(gp.shMode < 0, "v1 must still abort the unfinished shelter"); }
         }
     }
+
+    @Test void knockedOffThePillarTopEndsTheShelterAsAFailedAttempt() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true,\"personality\":\"turtle\"");
+        Player p = a.players.get(0); PlayerGoap gp = p.gp;
+        assertTrue(gp.learning);
+        gp.shMode = PILLAR; gp.shPhase = 1; gp.shBase = p.pos.by(); gp.cur = PIL2; gp.holdUntil = 10_000; // holding, but standing at the base: off the top
+        Att o = new Att(PIL2, new float[MF2], 0, 1, false, 0, 0);
+        gp.open.add(o);
+        p.tick(1);
+        assertEquals(1, gp.shFailAt, "broken shelter ends at once");
+        assertFalse(gp.holding(), "no hold left to freeze in");
+        assertTrue(gp.closed.contains(o) && !o.ok, "its attempt is scored a failure");
+    }
+
+    @Test void pillarUnderARoofStallsAndHandsBackToThePlanner() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true,\"personality\":\"turtle\"");
+        Player p = a.players.get(0); PlayerGoap gp = p.gp;
+        int x = p.pos.bx(), y = p.pos.by(), z = p.pos.bz();
+        a.room.set(x, y + 2, z, Room.STONE);
+        gp.cur = PIL2; gp.shMode = -1;
+        for (int i = 0; i < 4; i++) p.tick(1); // let it settle on the ground
+        gp.cur = PIL2; gp.shMode = PILLAR; gp.shPhase = 0; gp.shBase = p.pos.by(); gp.shProgAt = 5; gp.shProgY = gp.shBase;
+        for (long t = 5; t < 120 && gp.shFailAt < 0; t++) p.tick(t);
+        assertTrue(gp.shFailAt > 0, "a pillar that cannot rise must give up");
+    }
+
+    @Test void attemptsAreScoredByTheirOwnTestAndTheLongHorizon() {
+        Arena a = arena("\"ticks\":10,\"playerV2\":true");
+        PlayerGoap gp = a.players.get(0).gp;
+        Brain b = gp.br;
+        Att reached = new Att(GO_LOOT, new float[MF2], 0, 1, false, 30, 0); reached.got = true;
+        Att hurt = new Att(GO_LOOT, new float[MF2], 0, 1, false, 30, 0); hurt.got = true; hurt.loss = .5;
+        Att runLate = new Att(RUN, new float[MF2], 0, 1, false, 5, 0); // never got away, but the loot came 300 ticks later at no cost
+        gp.open.addAll(List.of(reached, hurt, runLate));
+        gp.tLoot = 300;
+        int n = b.mrows.size();
+        gp.settleAttempts(TRIAL, false);
+        assertTrue(reached.ok); assertFalse(hurt.ok, "cost outweighs reaching it"); assertFalse(runLate.ok);
+        assertEquals(Math.pow(.5, 300.0 / LONG_HALF), runLate.late, 1e-9);
+        assertEquals(List.of(true, false, true), b.mrows.subList(n, n + 3).stream().map(Row::good).toList(), "late credit turns the cheap failure into a success");
+        Att safe = new Att(PIL2, new float[MF2], 0, 1, false, 5, 0);
+        gp.open.add(safe);
+        gp.settleAttempts(TRIAL + 50, true);
+        assertFalse(safe.ok, "a death fails every open attempt");
+    }
 }

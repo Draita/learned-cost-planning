@@ -94,6 +94,26 @@ public final class Actions {
         return out;
     }
 
+    /** A step that makes the player reachable (break, climb): no hit itself, but it opens one. Same strike prior as attack (hiddenStrike / openStrike by hidden state); the learners correct it. */
+    static Action<State> opener(String name, double seconds, Tune tune) {
+        return new Action<>(name, s -> !s.struck() && s.moved() == 0,
+            s -> new State(s.at(), s.tick() + (long) (seconds * 20), s.chance() * tune.get(s.hidden() ? "hiddenStrike" : "openStrike"), s.near(), s.hidden(), true, 0, s.frozen(), s.holding(), s.said()), s -> 1 + seconds * .05);
+    }
+
+    /** Feint: run off to spot i out of the player's sight; the plan may wait and strike from there. Counts as no move, so a strike can follow. */
+    static Action<State> feint(List<Spot> spots, int i, double speed, Tune tune) {
+        Spot to = spots.get(i);
+        return new Action<>("feint/" + i, s -> !s.struck() && s.moved() == 0 && s.at() != i,
+            s -> new State(i, s.tick() + (long) Math.ceil(seconds(spots, s, to, speed) * 20), s.chance() * tune.get("feintChance"), -1, to.concealed(), false, 0, s.frozen(), false, s.said()),
+            s -> seconds(spots, s, to, speed) * .05);
+    }
+
+    /** Rock throw from where the agent stands: a clear line to the player within max range; the brain offers it only when its own throw cooldown is over. Same strike prior as attack. */
+    static Action<State> rock(List<Spot> spots, Vec prey, double max, Tune tune) {
+        return new Action<>("throw", s -> { if (s.struck() || !spots.get(s.at()).sight()) return false; return spots.get(s.at()).pos().dist(prey) <= max; },
+            s -> new State(s.at(), s.tick() + 20, s.chance() * tune.get(s.hidden() ? "hiddenStrike" : "openStrike"), s.near(), s.hidden(), true, 0, s.frozen(), s.holding(), s.said()), s -> 1);
+    }
+
     /** The player is out of reach for now (inside somewhere, or high up): settle at a chosen distance and keep watch. */
     static Action<State> hold(String name, List<Spot> spots, int i, Vec prey, double dist) {
         Spot at = spots.get(i);

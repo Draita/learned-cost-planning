@@ -11,7 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** Territorial predator: attacks while watched, recovers after a fight, and stops repeating an approach that keeps killing it. */
 class CombatTest {
     private final java.util.Map<String, Double> saved = new java.util.HashMap<>(Tune.V);
-    @org.junit.jupiter.api.BeforeEach void pin() { Tune.set("replan", 100); Tune.set("strikeRange", 8.553); Tune.set("explore", 0); Tune.set("modelWeight", 0); }
+    @org.junit.jupiter.api.BeforeEach void pin() { Tune.set("replan", 100); Tune.set("strikeRange", 8.553); Tune.set("explore", 0); Tune.set("verbExplore", 0); Tune.set("modelWeight", 0); } // verbExplore: a random explored verb (per-organism stream, random id) is not what these tests check
     @AfterEach void restore() { Tune.V.putAll(saved); }
 
     static HuntBrain creature(MoaCost moa) {

@@ -453,6 +453,7 @@ final class Session {
     }
 
     void close() {
+        for (Mind m : minds.values()) m.endHunt(); // the hunt ends unresolved: open attempts are journaled TIMEOUT before the journals commit
         if (research != null) { research.close(); research = null; }
         if (huntLog != null) huntLog.close();
         huntLog = null;

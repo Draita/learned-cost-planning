@@ -21,7 +21,10 @@ import java.util.concurrent.*;
 public final class MoaCost {
     static final int MIN = 20, REPLAY = 5000, WINDOW = 200, SEEN = 20_000;
 
-    public enum Result { SUCCESS, FAILURE, RETREAT_CHOSEN, DIRECTOR_INTERRUPT, CANCELLED, CENSORED }
+    /** TIMEOUT: the attempt was still open when the round or hunt ended unresolved (no hit, no death): a stalemate, not a trained label here (the offline trainer weighs it). */
+    public enum Result { SUCCESS, FAILURE, RETREAT_CHOSEN, DIRECTOR_INTERRUPT, CANCELLED, CENSORED, TIMEOUT }
+    /** Feature slot whose value is journaled as the row's "stall" (seconds since the pack last hurt the player); -1 = none. Set by HuntBrain.moaFor. */
+    public int stallSlot = -1;
     /** OFF reads and writes nothing; COLD archives the journal and learns from empty; LEARN replays and learns; FREEZE replays and never writes. */
     public enum Learning { OFF, COLD, LEARN, FREEZE }
     /** One decision, fixed at commit time. x may hold NaN for unknown values; deadline is the tick it is censored or scored. */
@@ -80,7 +83,7 @@ public final class MoaCost {
     private final String run = UUID.randomUUID().toString().substring(0, 8);
     private Learning mode;
     private boolean loaded, fallback;
-    private long seq, lastId;
+    private long seq, lastId, clock; // clock: the latest tick a brain reported (advance), stamped on events so the trainer can line kills up with attempts
     private int segment, modelRev;
 
     private AdaptiveRandomForest forest;
@@ -127,7 +130,9 @@ public final class MoaCost {
         if (log == null || mode == Learning.OFF || mode == Learning.FREEZE) return;
         flush();
         String stamp = ".reset-" + System.currentTimeMillis() + "-" + run;
-        for (Path p : List.of(previous(), log)) {
+        List<Path> all = new ArrayList<>(List.of(previous(), log));
+        for (int n = 2; Files.exists(segment(n)); n++) all.add(segment(n));
+        for (Path p : all) {
             try { if (Files.isRegularFile(p)) Files.move(p, p.resolveSibling(p.getFileName() + stamp)); }
             catch (IOException e) { warn("could not set the journal aside", e); }
         }
@@ -171,6 +176,8 @@ public final class MoaCost {
         j.addProperty("v", 2);
         j.addProperty("seq", ++seq);
         j.addProperty("death", key);
+        j.addProperty("run", run);
+        j.addProperty("tick", clock);
         store(new Row(null, null, null, 0, j.toString(), key));
     }
 
@@ -186,6 +193,7 @@ public final class MoaCost {
 
     /** Tick boundary: applies the outcomes of earlier ticks. */
     public synchronized void advance(long now) {
+        clock = Math.max(clock, now);
         while (!queue.isEmpty() && queue.peek().tick() != now) store(queue.poll());
     }
 
@@ -336,7 +344,7 @@ public final class MoaCost {
         append(r.json());
         if (++segment < REPLAY) return;
         if (log != null) WRITER.execute(() -> {
-            try { Files.move(log, previous(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+            try { rotate(); }
             catch (IOException e) { warn("journal rotation failed", e); }
         });
         List<Row> closed = new ArrayList<>(window5000);
@@ -375,6 +383,7 @@ public final class MoaCost {
         j.addProperty("rev", rev);
         j.addProperty("result", result.name());
         j.addProperty("out", out);
+        if (stallSlot >= 0 && stallSlot < x.length && Double.isFinite(x[stallSlot])) j.addProperty("stall", x[stallSlot]);
         if (evidence != null) j.addProperty("evidence", evidence.toString());
         if (configHash != null) j.addProperty("cfg", configHash);
         return new Row(kind, x.clone(), result, out, j.toString());
@@ -417,7 +426,21 @@ public final class MoaCost {
         return true;
     }
 
-    private Path previous() { return log.resolveSibling(log.getFileName() + ".1"); }
+    private Path previous() { return segment(1); }
+    /** Closed segment n: .1 is the newest (replayed on load), older ones move up to .2, .3, ... and are kept for offline training. */
+    private Path segment(int n) { return log.resolveSibling(log.getFileName() + "." + n); }
+
+    /** Closes the active journal as segment .1; the old .1 moves to the first free numbered slot, so no closed segment is ever overwritten. */
+    private void rotate() throws IOException {
+        Path prev = previous();
+        if (Files.isRegularFile(prev)) {
+            int n = 2;
+            while (Files.exists(segment(n))) n++;
+            Files.move(prev, segment(n));
+        }
+        try { Files.move(log, prev, StandardCopyOption.ATOMIC_MOVE); }
+        catch (AtomicMoveNotSupportedException e) { Files.move(log, prev); }
+    }
 
     private void replay() {
         loaded = true;
@@ -428,7 +451,7 @@ public final class MoaCost {
         List<String> active = lines(log);
         boolean oversize = active.size() > REPLAY; // a journal from before rotation
         if (oversize && writable()) {
-            try { Files.move(log, previous(), StandardCopyOption.REPLACE_EXISTING); }
+            try { rotate(); }
             catch (IOException e) { warn("journal rotation failed", e); }
         }
         if (!oversize) tail(lines(previous())).forEach(line -> { Row r = parse(line); if (r != null) apply(r); });

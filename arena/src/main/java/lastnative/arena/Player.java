@@ -271,7 +271,8 @@ final class Player {
         sprint = sprint || wantSprint;
         stamina = sprint ? stamina - (jumping ? 1.6 : 1) : Math.min(100, stamina + .6);
         if (stamina <= 0) exhausted = true; else if (exhausted && stamina >= 25) exhausted = false;
-        if (goal != null) { goalDist = Echo.flat(pos, goal); lootT = goalDist < 4 ? lootT + 1 : 0; }
+        // the GOAP player keeps its own loot clock (PlayerGoap.lootTime): with escape on, looting alone ends nothing, the round ends at the exit
+        if (goal != null) { goalDist = Echo.flat(pos, goal); if (!(a.c.escape && gp != null)) lootT = goalDist < 4 ? lootT + 1 : 0; }
         return hit;
     }
 

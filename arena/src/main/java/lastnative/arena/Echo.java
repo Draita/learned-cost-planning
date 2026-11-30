@@ -102,8 +102,14 @@ final class Echo extends EchoBehaviour {
     Phys ph;
     Mode posture = Mode.WALK;
     private Intent cur;
+    /** Test hook (ClimbBreakTest): when set, the body executes this intent instead of the brain's, so body execution is isolated from the learned model. */
+    Intent forced;
     private Memory mem;
     Player struck;
+    /** HUNT_ROCK: windup ticks left, and the target of a rock released this tick (Arena.throwRock picks it up). */
+    int rockT; Player thrown;
+    /** BREAK_OBSTRUCTION: ticks spent on the block; HUNT_CLIMB: blocks placed this climb and the next jump / place tick. */
+    int breakT, climbed; long climbJump, climbPlace;
     int hurtT;
     /** Tools: ticks left burning, and the tick of the last in-fire damage (Tools.tick). */
     int burnT; long fireAt = -1000; boolean burnFire;
@@ -138,6 +144,7 @@ final class Echo extends EchoBehaviour {
         mem = new Memory();
         creature = new HuntBrain(o, c, a.room, null, mem, a.tune);
         creature.budget = a.planBudget; // = Mind:188
+        if (a.real) creature.live(() -> a.liveView(creature.lastSeen()));
         if (a.real) {
             ph = new Phys(a.room, spawn, c.bodyWidth, c.entityHeight, c.stepHeight, c.jumpVelocity, c.gravity, c.airDrag);
             ph.instant = true; ph.stuckLimit = (int) c.stuckTicksLimit + 1; ph.stuckProgress = c.stuckProgress;
@@ -321,7 +328,7 @@ final class Echo extends EchoBehaviour {
     private boolean moveReal(long now) {
         var c = a.cfg;
         if (hurtT > 0) hurtT--;
-        Intent in = cur != null ? cur : issued != null ? issued.intent() : null;
+        Intent in = forced != null ? forced : cur != null ? cur : issued != null ? issued.intent() : null;
         if (in == null) in = new Intent(Act.WAIT, pos, List.of(), Mode.FREEZE, null, List.of(), null, null, "none");
         // BodyActions.attack
         boolean hold = false, strike = false;
@@ -342,6 +349,31 @@ final class Echo extends EchoBehaviour {
                 a.m.attempts++; if (a.m.firstAttempt < 0) a.m.firstAttempt = now - a.roundStart;
             }
         }
+        if (in.act() == Act.HUNT_ROCK) { // BodyActions.throwRock: stand, face, wind up, release; then recover
+            t = a.player(in.targetPlayer());
+            hold = true;
+            if (t != null) turn(t.pos.x() - pos.x(), t.pos.z() - pos.z(), 360);
+            if (rockT > 0) { if (--rockT == 0) { recovery = (int) c.rockRecovery; if (t != null && !t.dead && a.room.visualClear(body().eye(), t.truth().eye())) thrown = t; else a.m.rockBlocked++; } }
+            else if (recovery > 0) recovery--;
+            else if (t != null) { rockT = Math.max(1, (int) c.rockWindup); a.m.rockWindups++; }
+        } else { if (rockT > 0) a.m.rockCut++; rockT = 0; }
+        if (in.act() == Act.BREAK_OBSTRUCTION && in.target() != null) { // BodyActions.breakBlock: in reach, stand and dig
+            Vec bt = in.target(); int bx = bt.bx(), by = bt.by(), bz = bt.bz();
+            if (a.room.solid(bx, by, bz) && body().eye().dist(bt.add(0, .5, 0)) <= a.eReach() + 1.5) {
+                hold = true; turn(bt.x() - pos.x(), bt.z() - pos.z(), 360);
+                double sec = a.room.breakSeconds(bx, by, bz);
+                if (sec < 0 || c.echoBreakRate <= 0) breakT = 0;
+                else if (++breakT >= Math.max(1, sec / c.echoBreakRate * 20)) { a.echoSet(bx, by, bz, Room.AIR); breakT = 0; a.m.blocksBroken++; }
+            }
+        } else breakT = 0;
+        boolean pillar = false;
+        if (in.act() == Act.HUNT_CLIMB) { a.m.climbTicks++; if (climbed >= c.climbMax) a.m.climbCapped++; }
+        if (in.act() == Act.HUNT_CLIMB && in.target() != null && flat(pos, in.target()) < 1.2 && pos.y() < in.target().y() - .5 && climbed < c.climbMax) { // BodyActions.climb: jump, place under the feet
+            hold = true; pillar = true; a.m.climbPillarTicks++;
+            int x = pos.bx(), y = pos.by(), z = pos.bz();
+            if (!ph.ground && !a.room.solid(x, y - 1, z) && pos.y() >= y && now >= climbPlace) { a.echoSet(x, y - 1, z, Room.STONE); climbed++; climbPlace = now + 4; a.m.blocksClimbed++; }
+        }
+        if (in.act() != Act.HUNT_CLIMB) climbed = 0;
         // motor
         List<Step> path = in.path();
         // deep water (head under): Nav only walks, so it plans no way out of a pit (and a brain that is waiting never tries); float up and swim out along Room.path to the target, else to the nearest bank
@@ -403,6 +435,7 @@ final class Echo extends EchoBehaviour {
         boolean jump = !climbing && ph.ground && tgt != null && sp > 0 && !want.silent && ty > pos.y() + c.jumpMinRise && ty <= pos.y() + c.jumpMaxRise && (hd < c.jumpApproach || ph.hitH) && steer;
         ph.steer = steer; ph.swimTo = tgt != null ? ty : Double.NaN;
         ph.resize(Math.min(c.entityHeight, want.height)); // the mod resizes the hitbox with the posture (OrganismEntity.getDefaultDimensions); Nav plans crawls through 2-high gaps
+        if (pillar && ph.ground && now - climbJump > 3) { jump = true; climbJump = now; }
         double fall = ph.tick(wx, wz, jump, climbV);
         pos = ph.pos();
         if (fall > 0) hp -= fall;
@@ -433,17 +466,25 @@ final class Echo extends EchoBehaviour {
         look = new Vec(Math.cos(n), 0, Math.sin(n));
     }
 
+    /** The round's block edits were just restored: a body standing on a placed pillar or in a broken cell drops to the floor, or is lifted out of a block. */
+    private Vec settled(Vec p) {
+        int x = p.bx(), y = p.by(), z = p.bz();
+        for (int k = 0; k < 8 && a.room.solid(x, y, z); k++) y++;
+        while (y > 0 && !a.room.solid(x, y - 1, z) && p.by() - y < 64) y--;
+        return y == p.by() ? p : new Vec(p.x(), y, p.z());
+    }
+
     /** Next round: forget the raider (prey, sightings, orders); keep Memory (facts, kin) and learners. */
     void newRound() {
         resolveAttack(false);
-        if (a.real) { cur = null; idx = 0; kinBlock = hurtT = 0; bodyStuck = wasStuck = false; lastAct = null; posture = Mode.WALK; ph.tp(pos); }
+        if (a.real) { cur = null; idx = 0; kinBlock = hurtT = 0; bodyStuck = wasStuck = false; lastAct = null; posture = Mode.WALK; pos = settled(pos); ph.tp(pos); }
         creature = new HuntBrain(o, a.cfg, a.room, null, mem, a.tune);
         creature.budget = a.planBudget;
-        if (a.real) creature.moa(a.hunter);
+        if (a.real) { creature.live(() -> a.liveView(creature.lastSeen())); creature.moa(a.hunter); }
         forgetRaider();
         last = null; hintPos = null; issued = null;
         seenTick = hintTick = judgeAt = Long.MIN_VALUE / 4;
-        oos = false; windup = recovery = 0; percept = null; helper = false; arrivedAt = -1;
+        oos = false; windup = recovery = rockT = breakT = climbed = 0; thrown = null; percept = null; helper = false; arrivedAt = -1;
     }
 
     /** Death: Behaviour.end. */

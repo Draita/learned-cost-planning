@@ -428,7 +428,13 @@ final class Room implements WorldView {
         byte t = at(x, y, z);
         return t == DOOR || t == TRAP ? 1 : t == DOOR_O || t == TRAP_O ? 3 : 0;
     }
-    @Override public double breakSeconds(int x, int y, int z) { return solid(x, y, z) ? -1 : 0; }
+    /** Bare-hand seconds like vanilla (stone ~7.5, wood 3): the Echo break verb divides by combat.echoBreakRate. The bottom layer and the outer wall stay. */
+    @Override public double breakSeconds(int x, int y, int z) {
+        byte t = at(x, y, z);
+        if (!sol(t)) return 0;
+        if (y <= Y0 || x <= x0 || z <= z0 || x >= x0 + w - 1 || z >= z0 + d - 1) return -1;
+        return switch (t) { case STONE -> 7.5; case LOG, DOOR, FENCE, GATE, TRAP -> 3; case LEAVES -> .3; case GLASS -> .45; case LADDER -> .6; default -> -1; };
+    }
     @Override public int light(int x, int y, int z) {
         int i = x - x0, k = z - z0, l = i >= 0 && k >= 0 && i < w && k < d && dark[i * d + k] ? 4 : 15;
         for (int[] t : torches) l = Math.max(l, 14 - Math.abs(t[0] - x) - Math.abs(t[1] - y) - Math.abs(t[2] - z));

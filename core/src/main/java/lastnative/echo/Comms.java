@@ -69,6 +69,7 @@ public final class Comms {
     private final Map<UUID, Deque<Msg>> inbox = new HashMap<>();
     private final Map<UUID, Claims> claims = new HashMap<>();
     private final Map<UUID, Long> lastSent = new HashMap<>();
+    private final Map<UUID, Fact> riders = new HashMap<>();
     private final Map<UUID, Map<String, Long>> said = new HashMap<>();
     private final List<Fact> pool = new ArrayList<>();
     private static final class Pending {
@@ -104,6 +105,9 @@ public final class Comms {
         delivered++; stat(out.signal(), 1);
     }
 
+    /** A fact that rides on this sender's Talk messages until cleared (null); cooldown, novelty and Talk credit ignore it. */
+    public void ride(UUID from, Fact f) { if (f == null) riders.remove(from); else riders.put(from, f); }
+
     public Sent send(Msg m, Listener from, Collection<Listener> around, long now) {
         if (m.expiry() <= now) return new Sent(Status.EXPIRED, List.of());
         if (m.hops() > MAX_HOPS) return new Sent(Status.HOPS, List.of());
@@ -115,6 +119,12 @@ public final class Comms {
         if (mine.putIfAbsent(key(m), m.expiry()) != null) return new Sent(Status.NOT_NOVEL, List.of());
         lastSent.put(m.from(), now);
         sent++; stat(m.signal(), 0);
+        Fact rider = m.signal() != null ? riders.get(m.from()) : null;
+        if (rider != null) { // rides along after the cooldown and novelty checks, so it never changes whether a Talk message goes out
+            List<Fact> fs = new ArrayList<>(m.facts()); fs.add(rider);
+            m = new Msg(m.id(), m.from(), m.to(), m.type(), List.copyOf(fs), m.claim(), m.hops(), m.expiry(), m.signal(),
+                m.payload() == null ? null : m.payload().withFacts(fs), m.scope(), m.fromTerritory(), m.toTerritory());
+        }
         if (m.claim() != null) claims(m.from()).offer(m.claim(), now);
         if (mode == Mode.SILENT) return new Sent(Status.SILENCED, List.of());
         List<Fact> body = m.facts();
@@ -123,7 +133,7 @@ public final class Comms {
             for (Fact f : m.facts()) body.add(pool.isEmpty() ? f : pool.get(shuffle.nextInt(pool.size())));
         }
         for (Fact f : m.facts()) { pool.add(f); if (pool.size() > POOL) pool.remove(0); }
-        List<Fact> told = body.stream().map(f -> f.relayedBy(m.from())).toList();
+        UUID by = m.from(); List<Fact> told = body.stream().map(f -> f.relayedBy(by)).toList();
         var terr = from.territory() != null ? from.territory() : m.fromTerritory();
         Msg out = new Msg(m.id(), m.from(), m.to(), m.type(), told, m.claim(), m.hops(), m.expiry(), m.signal(),
             m.payload() == null ? null : m.payload().withFacts(told), m.scope(), terr, m.toTerritory());
@@ -188,7 +198,7 @@ public final class Comms {
         for (Msg m : q) {
             if (m.expiry() <= now) { dropped++; continue; }
             boolean used = false;
-            for (Fact f : m.facts()) used |= memory.add(f, now);
+            for (Fact f : m.facts()) used |= memory.add(f, now) && !(m.signal() != null && f.kind().equals("intent")); // a ride-along intent does not credit the Talk choice
             if (m.claim() != null) used |= claims(memory.owner()).offer(m.claim(), now);
             if (used) { consumed++; stat(m.signal(), 2); }
             out.add(m);

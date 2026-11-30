@@ -10,5 +10,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 public class LastNativeClient implements ClientModInitializer {
     @Override public void onInitializeClient() {
         EntityRendererRegistry.register(LastNative.ORGANISM, AlienRenderer::new);
+        EntityRendererRegistry.register(LastNative.ROCK, net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
     }
 }

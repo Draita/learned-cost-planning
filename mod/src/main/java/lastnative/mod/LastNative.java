@@ -24,6 +24,8 @@ public class LastNative implements ModInitializer {
     /** Not saved: identity lives in OrganismData, so chunk saves can never duplicate the organism. */
     public static final EntityType<OrganismEntity> ORGANISM = Registry.register(BuiltInRegistries.ENTITY_TYPE, id("organism"),
         EntityType.Builder.of(OrganismEntity::new, MobCategory.MISC).sized((float) OrganismEntity.DEF.bodyWidth, (float) OrganismEntity.DEF.entityHeight).noSave().clientTrackingRange((int) OrganismEntity.DEF.trackingRange).updateInterval(1).build("organism"));
+    public static final EntityType<RockEntity> ROCK = Registry.register(BuiltInRegistries.ENTITY_TYPE, id("rock"),
+        EntityType.Builder.<RockEntity>of(RockEntity::new, MobCategory.MISC).sized(.25f, .25f).noSave().clientTrackingRange(4).updateInterval(10).build("rock"));
     /** Main-thread only; null while no server runs. */
     public static volatile Actors ACTORS;
 

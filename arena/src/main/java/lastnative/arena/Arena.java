@@ -40,8 +40,10 @@ public final class Arena {
             territoryMoa = new MoaCost(j == null ? null : j.resolve("echo-moa-territory.csv"), Territory.STRATEGIES, Territory.FEATURES, mode);
             hunter = c.brain.equals("real") ? HuntBrain.moaFor(j == null ? null : j.resolve("echo-moa-hunter.csv"), mode) : new MoaCost(null, List.of("attack", "move/q"), 4, mode);
             // -Decho.advisor=catboost -Decho.model=<file>: the hunter advises through the CatBoost model + live correction (no model file = MoaCost)
-            if (c.brain.equals("real") && System.getProperty("echo.model") != null)
-                lastnative.learn.HuntAdvice.attach(hunter, Path.of(System.getProperty("echo.model")), j == null ? null : j.resolve(lastnative.learn.HuntAdvice.JOURNAL));
+            // a model that was asked for but cannot be used (missing file, schema version or width mismatch) stops the run: a silent MoaCost fallback would score the wrong brain
+            if (c.brain.equals("real") && System.getProperty("echo.model") != null && lastnative.learn.HuntAdvice.enabled()
+                && lastnative.learn.HuntAdvice.attach(hunter, Path.of(System.getProperty("echo.model")), j == null ? null : j.resolve(lastnative.learn.HuntAdvice.JOURNAL)) == null)
+                throw new IllegalStateException("echo.model " + System.getProperty("echo.model") + " is missing or unusable for hunt schema v" + lastnative.goap.HuntSchema.VERSION + " (see the warning above); refusing to fall back to MoaCost");
             bayes = new BayesLogit(j == null ? null : j.resolve("echo-bayes-territory.csv"), Territory.STRATEGIES, Territory.FEATURES); // = Session.territoryBayes
             breakOff = c.brain.equals("real") ? new MoaCost(j == null ? null : j.resolve("echo-moa-breakoff.csv"), BreakOff.ARMS, BreakOff.FEATURES, mode) : null;
             player = c.player.equals("smart") && !c.learner.equals("none") ? new Learn(c.learner, Path.of(System.getProperty("arena.out", "build/arena"), "learn", c.variant + "-" + c.seed)) : null;
@@ -54,8 +56,11 @@ public final class Arena {
     final Tune tune = new Tune();
     final Room room;
     final Random rng;
+    /** Rock aim noise and alliance rolls: their own stream, so a throw never shifts who spawns where or which players are drawn. */
+    private final Random combatRng;
     final Pressure pressure;
     final Comms comms;
+    private long commsSent0;
     final Talk talk;
     final Territory territory;
     final Population pop;
@@ -100,6 +105,7 @@ public final class Arena {
         if (!c.tune.containsKey("beam")) tune.put("beam", 0);
         c.tune.forEach((k, v) -> { if (!tune.put(k, v)) throw new IllegalArgumentException("unknown tune key " + k); });
         rng = new Random(c.seed * 0x9E3779B97F4A7C15L + 7);
+        combatRng = new Random(c.seed * 0x9E3779B97F4A7C15L + 11);
         room = c.tools ? new Room(c.width, c.depth, c.pillars, new Random(c.seed), c.walls, c.dark, c.territories, c.nestSpacing, c.terrain, (c.lavaOn() ? Room.F_LAVA : 0) | (c.structOn() ? Room.F_STRUCT : 0), c.lavaPools, c.huts, c.fenceLines)
             : new Room(c.width, c.depth, c.pillars, new Random(c.seed), c.walls, c.dark, c.territories, c.nestSpacing, c.terrain);
         tools = c.tools ? new Tools(this) : null;
@@ -265,8 +271,41 @@ public final class Arena {
         return m.row(this);
     }
 
+    /** What the mod's Mind feeds the brain in BOTH mode: a predictor per player fed by the room's flood memory, read back as HuntBrain's live view (exits, odds). */
+    private static final class Live {
+        final playerpredictor.PlayerPredictor pred = new playerpredictor.PlayerPredictor(List.of(15, 30, 60), playerpredictor.PlayerPredictor.TECHNIQUES);
+        final playerpredictor.FloodSpace.Memory space = new playerpredictor.FloodSpace.Memory();
+        final List<playerpredictor.FloodSpace.Vec> trail = new ArrayList<>();
+        playerpredictor.PlayerPredictor.View view;
+    }
+    private final Map<String, Live> live = new HashMap<>();
+    private double contactTaken; private long contactStall;
+    private playerpredictor.FloodSpace.World flood;
+
+    private void feedLive(long now) {
+        if (flood == null) flood = lastnative.goap.Spatial.flood(room);
+        for (Player p : players) {
+            if (p.dead) continue;
+            Live l = live.computeIfAbsent(p.id, k -> new Live());
+            var here = new playerpredictor.FloodSpace.Vec(p.pos.x(), p.pos.y(), p.pos.z());
+            l.trail.add(here); if (l.trail.size() > 40) l.trail.removeFirst();
+            playerpredictor.ArenaScan.set(l.pred, playerpredictor.FloodSpace.observe(l.space, flood, here, now, l.trail, 0)); // = PlayerPredictor2.observe: the View gets its Space
+            if (l.space.left != null) { l.pred.leftThrough(l.space.left, now); l.space.left = null; }
+            l.pred.openings(playerpredictor.FloodSpace.exits(l.space));
+            l.view = l.pred.observe(HuntBrain.snapshot(now, p.pos, p.look(), p.truth().activity(), false));
+        }
+    }
+
+    /** Like the mod's Mind.liveView: the live view of the player this Echo last saw (null when none seen, dead, or not sampled yet). */
+    playerpredictor.PlayerPredictor.View liveView(Seen seen) {
+        if (seen == null) return null;
+        for (Player p : players) if (!p.dead && p.id.equals(seen.player())) { Live l = live.get(p.id); return l == null ? null : l.view; }
+        return null;
+    }
+
     void tick(long now) {
         hunter.advance(now);
+        if (real && now % 20 == 0) feedLive(now);
         if (c.birthEvery > 0 && now % c.birthEvery == 0) for (int t = 0; t < T; t++) if (live(t) < popCap()) spawn(t, (int) (now / c.birthEvery), 4, now, new ArrayList<>());
         for (var it = later.iterator(); it.hasNext();) { var l = it.next(); if ((Long) l[0] <= now) { ((Runnable) l[1]).run(); it.remove(); } }
         if (!c.ally.equals("off") && T > 1 && now % 40 == 0) alliance(now);
@@ -331,8 +370,9 @@ public final class Arena {
         for (Echo e : echoes) {
             if (e.hp <= 0) continue;
             boolean strike = e.move(now);
+            if (e.thrown != null) { throwRock(e, e.thrown); e.thrown = null; }
             if (rec != null && e.windup > 0 && !wind.contains(e)) { wind.add(e); rec.event("attack", e.uid.toString(), now); } else if (e.windup == 0) wind.remove(e);
-            if (e.hp <= 0) { m.fallDeaths++; died(e, now); continue; } // fall damage
+            if (e.hp <= 0) { m.fallDeaths++; if (real) e.creature.died(null); died(e, now); continue; } // fall damage
             Player p = real && strike ? e.struck : nearestPlayer(e);
             if (p == null) continue;
             double d = Echo.flat(e.pos, p.pos);
@@ -341,6 +381,7 @@ public final class Arena {
             // real body: Echo.moveReal already validated reach (3D) and line of sight at the impact
             if (strike && (real || d <= eReach() + cfg.hitReachSlack && room.visualClear(e.body().eye(), p.truth().eye()))) strike(e, p, now);
         }
+        stepRocks(now);
         crowding(now);
         // attack trials time out after 200 ticks (HuntBrain TRIAL)
         for (Echo e : echoes) if (e.attackAt >= 0 && now - e.attackAt > 200) e.resolveAttack(false);
@@ -348,6 +389,13 @@ public final class Arena {
         if (now % 200 == 0) { int h = (int) echoes.stream().filter(e -> e.hp > 0 && e.activity == lastnative.echo.Activity.HUNT).count(); m.huntingSeries.add(h); }
         if (now % 20 == 0) for (Player p : players) // stall: the player inside the territory with no Echo pressing it (in seconds)
             if (!p.dead && Echo.flat(p.pos, room.nests[0]) < radius[0] && echoes.stream().noneMatch(e -> e.hp > 0 && Echo.flat(e.pos, p.pos) < 8)) m.stallSec++;
+        // contact stall (stall_sec cannot see it): an Echo within 8 blocks of the living player and the player took no damage this second
+        if (now % 20 == 0) {
+            boolean near = false;
+            for (Player p : players) if (!p.dead && echoes.stream().anyMatch(e -> e.hp > 0 && Echo.flat(e.pos, p.pos) < 8)) near = true;
+            if (near && m.dealt == contactTaken) contactStall++; // m.dealt: damage to the player (m.taken is what the Echoes took)
+            contactTaken = m.dealt;
+        }
         for (Player p : players) if (p.dead && m.ttk < 0) {
             m.ttk = now - roundStart; m.playerDeaths++; pressure.playerDown(p.uid, now); result(null, true, now); credit = 0; pending = 0;
             { var co = Coop.of(this); if (co != null) co.killed(now); }
@@ -368,7 +416,8 @@ public final class Arena {
         if (visible && by != null) { e.stress = Math.min(1, e.stress + cfg.aggressionParams.getOrDefault("kStress", .35)); if (rec != null) rec.event("hit", e.uid.toString(), now); }
         if (kb > 0 && from != null) knockEcho(e, from, kb);
         if (e.hp <= 0) {
-            if (by != null) { by.killsW++; by.kills++; if (real) e.creature.died(by.id); }
+            if (by != null) { by.killsW++; by.kills++; }
+            if (real) e.creature.died(by == null ? null : by.id); // world deaths (lava, fire, fall) fail the open attempt too
             died(e, now);
             return true;
         }
@@ -417,7 +466,7 @@ public final class Arena {
                 List<Echo> free = new ArrayList<>();
                 for (Echo e : echoes) if (e.hp > 0 && e.terr == j && e.activity != lastnative.echo.Activity.HUNT && !e.helper && e.hp01() > .5) free.add(e);
                 int k = Math.min(2, free.size() - 2);
-                if (k <= 0 || rng.nextDouble() > .15 + .2 * Math.min(4, got[j][i])) continue;
+                if (k <= 0 || combatRng.nextDouble() > .15 + .2 * Math.min(4, got[j][i])) continue;
                 UUID prey = lead.prey; Vec at = lead.threat(); long due = now + (long) (room.nests[i].dist(room.nests[j]) * 1.5);
                 for (int n = 0; n < k; n++) {
                     Echo h = free.get(n);
@@ -432,6 +481,67 @@ public final class Arena {
         Player best = null;
         for (Player p : players) if (!p.dead && !p.escaped && (best == null || p.pos.dist(e.pos) < best.pos.dist(e.pos))) best = p;
         return best;
+    }
+
+    /** Blocks Echoes broke or placed: logged with the first player's own changes (restored at its round end), else here and restored at the next round. */
+    private final List<int[]> echoChanges = new ArrayList<>();
+    void echoSet(int x, int y, int z, byte type) {
+        PlayerGoap g = players.isEmpty() ? null : players.get(0).gp;
+        if (g != null) g.record(x, y, z); else echoChanges.add(new int[] {x, y, z, room.at(x, y, z)});
+        room.set(x, y, z, type);
+    }
+    private void restoreEcho() { for (int i = echoChanges.size() - 1; i >= 0; i--) { int[] ch = echoChanges.get(i); room.set(ch[0], ch[1], ch[2], (byte) ch[3]); } echoChanges.clear(); }
+
+    /** A rock in flight (HUNT_ROCK): mod RockEntity physics, combat.rock* params. Always on: the Echoes' answer to a player out of reach. */
+    static final class Rock { double x, y, z, vx, vy, vz; Echo owner; int age; }
+    final List<Rock> rocks = new ArrayList<>();
+
+    /** Aimed at the target's chest with lead for the flight time, then aim noise of cfg.rockNoise degrees. */
+    private void throwRock(Echo e, Player t) {
+        Vec from = e.body().eye(), to = t.pos.add(0, 1.0, 0);
+        double sp = cfg.rockSpeed, g = cfg.rockGravity, ft = from.dist(to) / sp;
+        Vec v = t.truth().vel();
+        double dx = to.x() + v.x() * ft - from.x(), dz = to.z() + v.z() * ft - from.z(), dy = to.y() - from.y() + .5 * g * ft * ft;
+        double l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double n = Math.toRadians(cfg.rockNoise);
+        Rock r = new Rock(); r.owner = e; r.x = from.x(); r.y = from.y(); r.z = from.z();
+        r.vx = dx / l * sp + combatRng.nextGaussian() * n * sp; r.vy = dy / l * sp + combatRng.nextGaussian() * n * sp; r.vz = dz / l * sp + combatRng.nextGaussian() * n * sp;
+        rocks.add(r); m.rocksThrown++;
+    }
+
+    private void stepRocks(long now) {
+        for (var it = rocks.iterator(); it.hasNext();) {
+            Rock r = it.next();
+            double sp = Math.sqrt(r.vx * r.vx + r.vy * r.vy + r.vz * r.vz);
+            int n = Math.max(1, (int) Math.ceil(sp / .4));
+            boolean gone = false;
+            for (int i = 0; i < n && !gone; i++) {
+                r.x += r.vx / n; r.y += r.vy / n; r.z += r.vz / n;
+                if (room.solid((int) Math.floor(r.x), (int) Math.floor(r.y), (int) Math.floor(r.z)) || r.y < Room.Y0) { gone = true; break; }
+                for (Player p : players) {
+                    if (p.dead || p.escaped) continue;
+                    if (Math.abs(r.x - p.pos.x()) <= .4 && Math.abs(r.z - p.pos.z()) <= .4 && r.y >= p.pos.y() - .05 && r.y <= p.pos.y() + 1.8) { rockHit(r.owner, p, now); gone = true; break; }
+                }
+            }
+            r.vy -= cfg.rockGravity; r.vx *= .99; r.vy *= .99; r.vz *= .99;
+            if (gone || ++r.age > 100) it.remove();
+        }
+    }
+
+    /** Rock damage: Session credit as for a melee hit (the thrower landed, the pack shares it, the hunter learner books it). */
+    private void rockHit(Echo e, Player p, long now) {
+        double applied = p.hurt(cfg.rockDamage, now, e.pos);
+        if (applied <= 0) return;
+        if (rec != null) rec.event("hit", p.id, now);
+        if (real) {
+            if (e.hp > 0) e.creature.landed(p.id);
+            for (Echo o : echoes) if (o != e && o.hp > 0) o.creature.allyLanded(p.id);
+            hunter.hurt(p.uid, applied, p.dead);
+        }
+        m.rockHits++; m.hits++; m.dealt += applied; m.dealtRaw += cfg.rockDamage;
+        if (m.firstHit < 0) m.firstHit = now - roundStart;
+        hits.add(new long[] {now, echoes.indexOf(e)});
+        if (c.credit.equals("team")) { for (Echo o : echoes) o.resolveAttack(true); } else e.resolveAttack(true);
     }
 
     private void strike(Echo e, Player p, long now) {
@@ -533,7 +643,7 @@ public final class Arena {
     // ================= rounds (Campaign) =================
 
     private void startRound(int r) {
-        round = r; roundStart = clock; roundT0 = System.nanoTime(); m = new ArenaMetrics(); if (tools != null) tools.newRound(); hits.clear(); Arrays.fill(lossRound, 0);
+        round = r; roundStart = clock; commsSent0 = comms.sent; roundT0 = System.nanoTime(); m = new ArenaMetrics(); if (tools != null) tools.newRound(); rocks.clear(); restoreEcho(); contactStall = 0; contactTaken = 0; live.clear(); flood = null; hits.clear(); Arrays.fill(lossRound, 0);
         echoes.removeIf(e -> e.hp <= 0);
         if (r > 0 && c.layoutEachRound && !c.layout.equals("ring")) place(r);
         for (Echo e : echoes) { if (r > 0) e.hp = Math.min(eHealth(), e.hp + c.rest * (eHealth() - e.hp)); e.newRound(); }
@@ -544,6 +654,7 @@ public final class Arena {
     private String status() {
         for (Player p : players) {
             if (p.dead) return "dead";
+            if (p.escaped) return "escaped";
             if (p.lootT >= c.lootTicks) return "looted";
             if (p.goal != null && m.firstDetect >= 0 && p.goalDist > c.spawnDist + 15 && (p.act == Player.SPRINT || p.act == Player.RETREAT)) return "fled";
         }
@@ -557,6 +668,9 @@ public final class Arena {
             long end = clock + c.roundTicks;
             String out = "timeout";
             while (clock < end) { tick(++clock); String s = status(); if (s != null) { out = s; break; } }
+            // no verdict on the player (round timed out, or they looted / fled): every attempt still open is journaled TIMEOUT before newRound drops the brain
+            // player died: the surviving Echoes' hits are scored (finish); any other ending journals the open attempts TIMEOUT
+            if (real) for (Echo e : echoes) if (e.hp > 0 && e.creature != null) { if (out.equals("dead")) e.creature.finish(); else e.creature.timeout(); }
             for (Player p : players) p.closeWindow(p.dead);
             for (int t = 0; t < T; t++) lossEma[t] = r == 0 ? lossRound[t] : .7 * lossEma[t] + .3 * lossRound[t];
             var row = roundRow(r, out);
@@ -570,7 +684,8 @@ public final class Arena {
         Map<String, Object> o = new LinkedHashMap<>();
         o.put("variant", c.variant); o.put("seed", c.seed); o.put("round", r); o.put("outcome", out);
         o.put("ticks", clock - roundStart);
-        o.put("kill", out.equals("dead") ? 1 : 0); o.put("looted", out.equals("looted") ? 1 : 0); o.put("fled", out.equals("fled") ? 1 : 0);
+        o.put("kill", out.equals("dead") ? 1 : 0); o.put("looted", out.equals("looted") || out.equals("escaped") || p.gp != null && p.gp.hasLoot ? 1 : 0); o.put("fled", out.equals("fled") ? 1 : 0);
+        o.put("escaped", out.equals("escaped") ? 1 : 0); o.put("comms_sent", comms.sent - commsSent0); // looted = got the loot (an escape too); escaped = got out with it
         o.put("dealt", ArenaMetrics.round(m.dealt)); o.put("taken", ArenaMetrics.round(m.taken)); o.put("deaths", m.deaths);
         o.put("strikes", m.strikes); o.put("hits", m.hits); o.put("flank_hits", m.backStrikes); o.put("simultaneous", m.simultaneous);
         o.put("blocks", m.blocks); o.put("avoids", m.avoids); o.put("collisions", m.collisions); o.put("attempts", m.attempts); o.put("hesitations", m.hesitations);
@@ -579,7 +694,16 @@ public final class Arena {
         o.put("first_attempt", m.firstAttempt); o.put("first_hit", m.firstHit); o.put("dealt_raw", ArenaMetrics.round(m.dealtRaw)); o.put("first_death", m.firstDeath); o.put("last_death", m.lastDeath);
         o.put("hits_pm", ArenaMetrics.round(m.hits / min)); o.put("dmg_pm", ArenaMetrics.round(m.dealt / min));
         o.put("oos_pursue", m.oosPursue); o.put("oos_gaveup", m.oosGaveUp); o.put("oos_reacq", m.oosReacq);
-        o.put("oos_give_ticks", m.oosGaveUp == 0 ? -1 : m.oosGiveTicks / m.oosGaveUp); o.put("coll_ticks", m.collTicks);
+        o.put("oos_give_ticks", m.oosGaveUp == 0 ? -1 : m.oosGiveTicks / m.oosGaveUp); o.put("coll_ticks", m.collTicks); o.put("rocks_thrown", m.rocksThrown); o.put("rock_hits", m.rockHits); o.put("blocks_broken", m.blocksBroken); o.put("blocks_climbed", m.blocksClimbed);
+        long[] off = new long[3], cho = new long[3];
+        if (real) for (Echo e : echoes) if (e.creature != null) for (int k = 0; k < 3; k++) { off[k] += e.creature.brain().offered[k]; cho[k] += e.creature.chosen[k]; }
+        o.put("throw_offered", off[0]); o.put("throw_chosen", cho[0]); o.put("break_offered", off[1]); o.put("break_chosen", cho[1]); o.put("climb_offered", off[2]); o.put("climb_chosen", cho[2]);
+        long[] ts = new long[7], cs = new long[6];
+        if (real) for (Echo e : echoes) if (e.creature != null) { for (int k = 0; k < ts.length; k++) ts[k] += e.creature.throwStat[k]; for (int k = 0; k < cs.length; k++) cs[k] += e.creature.climbStat[k]; }
+        String[] tn = {"throw_issued", "throw_fail_nosight", "throw_fail_nostrike", "throw_fail_range", "throw_done", "throw_cut", "throw_rechosen"}, cn = {"climb_issued", "climb_fail_nogoal", "climb_fail_timeout", "climb_fail_nopath", "climb_done", "climb_cut"};
+        for (int k = 0; k < ts.length; k++) o.put(tn[k], ts[k]);
+        for (int k = 0; k < cs.length; k++) o.put(cn[k], cs[k]);
+        o.put("rock_windups", m.rockWindups); o.put("rock_blocked", m.rockBlocked); o.put("rock_cut", m.rockCut); o.put("climb_ticks", m.climbTicks); o.put("climb_pillar_ticks", m.climbPillarTicks); o.put("climb_capped", m.climbCapped);
         o.put("strikes_after_loss", m.strikesAfterLoss);
         o.put("hunt_after_loss", m.firstLoss < 0 ? 0 : ArenaMetrics.round(m.huntAfter / Math.max(1, (clock - m.firstLoss) / 100.0)));
         o.put("pop_start", m.popStart); o.put("pop_end", echoes.stream().filter(e -> e.hp > 0).count());
@@ -604,6 +728,7 @@ public final class Arena {
         o.put("echo_fall_deaths", m.fallDeaths); o.put("echo_kill_deaths", m.deaths - m.fallDeaths);
         o.put("wall_ms", ArenaMetrics.round((System.nanoTime() - roundT0) / 1e6)); o.put("brain_ctl_ms", ArenaMetrics.round(m.brainCtlNs / 1e6)); o.put("brain_plans", m.brainPlans); o.put("brain_plan_ms", ArenaMetrics.round(m.brainPlanNs / 1e6));
         o.put("timed_out", m.brainTimedOut); o.put("over_8ms", m.brainOver); o.put("signals", m.signalsA + m.signalsB); o.put("signals_a", m.signalsA); o.put("hits_after_signal", m.hitsAfterSignal);
+        o.put("contact_stall_sec", contactStall);
         if (c.tools) m.tools(o);
         return o;
     }

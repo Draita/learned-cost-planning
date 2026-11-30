@@ -134,7 +134,7 @@ X.fillStyle='#fff';X.beginPath();X.arc(x,z,Math.max(3,S*.5),0,7);X.fill();
 if(k&&hurt(k,q=>q[5])){X.strokeStyle='#f00';X.lineWidth=3;X.beginPath();X.arc(x,z,Math.max(8,S*1.5),0,7);X.stroke();X.lineWidth=1}
 const live=f[6].filter(e=>e[5]>0).length,cnt={};f[6].forEach(e=>{if(e[5]>0)cnt[D.states[e[6]]]=(cnt[D.states[e[6]]]||0)+1});
 ov.textContent=`tick ${f[0]}/${D.ticks}  round ${D.round}  outcome: ${D.outcome}\\ngear: ${D.gear||'-'}  player hp ${f[5]}/${D.pmax}  echoes ${live}\\n`+D.states.slice(0,6).map((s,j)=>s+':'+(cnt[s]||0)).join(' ');sl.value=k;}
-function loop(t){if(play){i=Math.min(F.length-1,i+(t-last)/100*sp);}last=t;draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+function loop(t){if(play){i=Math.max(0,Math.min(F.length-1,i+Math.max(0,t-last)/100*sp));}last=t;draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
 </script>
 """;
 }

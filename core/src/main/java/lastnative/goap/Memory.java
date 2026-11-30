@@ -41,6 +41,9 @@ public final class Memory {
     private final List<Place> places = new ArrayList<>();
     /** Risky places remembered so far (tests and the dashboard). */
     public int placeCount() { return places.size(); }
+    /** Per-player habits (hunt schema v4): {on a pillar, in water, boxed in, hurts Echoes, last sample tick}, running averages, NaN until seen. Not saved. */
+    private final Map<String, double[]> habits = new HashMap<>();
+    public double[] habit(String player) { return habits.computeIfAbsent(player, k -> new double[] {Double.NaN, Double.NaN, Double.NaN, 0, -1e18}); }
     private final ArrayDeque<String> recent = new ArrayDeque<>(), log = new ArrayDeque<>();
     // look-back rhythm: EWMA of the interval between checks and of its deviation; samples is the (faded) number of intervals
     private double mean, dev, samples;

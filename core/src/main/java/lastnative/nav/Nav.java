@@ -87,6 +87,7 @@ public final class Nav {
 
     private static final class Ctx {
         final WorldView w; final List<Eye> eyes; final Config c; final double wt, we, wn, wc, u;
+        Set<Long> crowd; // columns packmates stand on or are about to walk (key(x, 0, z)); null = none
         @SuppressWarnings("unchecked") final LMap<Double>[] ex = new LMap[3] /* const: cell-count classes 1..3 */, no = new LMap[Mode.values().length]; // const: cell-count classes 1..3
         double e, n, dist, fixed, fall, climbScale = 1; long seq;
         final LMap<Boolean> bare = new LMap<>();
@@ -130,7 +131,8 @@ public final class Nav {
             fall = Math.max(0, sy - dy);
             double danger = (w.liquid(dx, dy, dz) ? c.liquidDanger : 0) + (fall > 1 ? c.dropDanger * fall : 0);
             for (int i = 0; i < 4; i++) if (w.hazard(dx + DIRS[i][0], dy, dz + DIRS[i][1])) { danger += c.hazardNearDanger; break; } // const: 4 orthogonal neighbours
-            fixed = danger * c.dangerCost + wc * conf(dx, dy, dz) * c.confinementCost * c.confinementStepScale * dist;
+            fixed = danger * c.dangerCost + wc * conf(dx, dy, dz) * c.confinementCost * c.confinementStepScale * dist
+                + (crowd != null && crowd.contains(key(dx, 0, dz)) ? c.crowdCost * dist : 0); // a packmate's body or its next steps: walking through costs, so routes bend around each other
         }
         /** Cost of the move prepared by dest() in mode m; leaves exposure/noise in e/n. */
         double edge(int dx, int dy, int dz, Mode m) {
@@ -155,17 +157,33 @@ public final class Nav {
 
     /** climbScale scales the cost of climbing a wall in plain view (a fleeing creature that must get over a wall takes it anyway). */
     public static Path path(WorldView world, Vec from, Vec to, List<Eye> eyes, double urgency, Config c, double climbScale) {
-        return path(world, from, to, eyes, urgency, c, climbScale, c.maxDrop, false);
+        return path(world, from, to, eyes, urgency, c, climbScale, c.maxDrop, false, null);
     }
 
-    public static Path huntPath(WorldView world, Vec from, Vec to, List<Eye> eyes, boolean quiet, Config c) {
-        return path(world, from, to, eyes, quiet ? c.reachCheckUrgency : 1, c, 1, Math.min(c.maxDrop, c.huntMaxDrop), quiet);
+    public static Path huntPath(WorldView world, Vec from, Vec to, List<Eye> eyes, boolean quiet, Config c) { return huntPath(world, from, to, eyes, quiet, c, null); }
+
+    /** crowd: columns from {@link #crowd} that cost navigation.crowdCost per block to cross (packmates and their next steps). */
+    public static Path huntPath(WorldView world, Vec from, Vec to, List<Eye> eyes, boolean quiet, Config c, Set<Long> crowd) {
+        return path(world, from, to, eyes, quiet ? c.reachCheckUrgency : 1, c, 1, Math.min(c.maxDrop, c.huntMaxDrop), quiet, crowd);
+    }
+
+    /** Columns packmates occupy: each body (pos[0]) with its 8 neighbours, and the first `ahead` blocks of the line to where it is going (pos[1], null = standing). */
+    public static Set<Long> crowd(List<Vec[]> mates, int ahead) {
+        Set<Long> out = new HashSet<>();
+        for (Vec[] m : mates) {
+            Vec p = m[0];
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) out.add(key(p.bx() + dx, 0, p.bz() + dz));
+            if (m[1] == null) continue;
+            double hx = m[1].x() - p.x(), hz = m[1].z() - p.z(), hd = Math.hypot(hx, hz);
+            for (int i = 1; i <= Math.min(ahead, (int) hd); i++) out.add(key((int) Math.floor(p.x() + hx / hd * i), 0, (int) Math.floor(p.z() + hz / hd * i)));
+        }
+        return out;
     }
 
     private static Path path(WorldView world, Vec from, Vec to, List<Eye> eyes, double urgency, Config c,
-                             double climbScale, double maxDrop, boolean quiet) {
+                             double climbScale, double maxDrop, boolean quiet, Set<Long> crowd) {
         WorldView w = Cached.of(world, from.bx(), from.by(), from.bz(), c);
-        Ctx k = new Ctx(w, eyes, c, urgency); k.climbScale = climbScale;
+        Ctx k = new Ctx(w, eyes, c, urgency); k.climbScale = climbScale; k.crowd = crowd == null || crowd.isEmpty() ? null : crowd;
         double hd = Math.hypot(to.x() - from.x(), to.z() - from.z());
         boolean far = hd > c.pathFarRange; // hierarchical: aim at a straight-line subgoal, the best frontier node becomes the partial path
         Vec goal = far ? from.add(to.sub(from).mul(c.pathFarRange / hd)) : to;

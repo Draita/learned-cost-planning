@@ -14,9 +14,10 @@ import org.junit.jupiter.api.Test;
 class ObservationBoundaryTest {
     static final Vec HOME = HuntBrainTest.HOME;
     private static long nanos;
+    private static double verbExplore;
     /** The planner's wall-clock guard makes runs host- and JIT-dependent (the Arena lifts it too); the node cap is the deterministic bound this test needs. */
-    @org.junit.jupiter.api.BeforeAll static void liftClock() { nanos = HuntPlanner.NANOS; HuntPlanner.NANOS = 1_000_000_000_000L; Tune.set("signalExplore", 0); } // exploring signals draw from a per-organism random stream
-    @org.junit.jupiter.api.AfterAll static void restoreClock() { HuntPlanner.NANOS = nanos; Tune.set("signalExplore", .03); }
+    @org.junit.jupiter.api.BeforeAll static void liftClock() { nanos = HuntPlanner.NANOS; HuntPlanner.NANOS = 1_000_000_000_000L; Tune.set("signalExplore", 0); verbExplore = Tune.of("verbExplore"); Tune.set("verbExplore", 0); } // exploring signals and verbs draw from a per-organism random stream (seeded from a random Organism id)
+    @org.junit.jupiter.api.AfterAll static void restoreClock() { HuntPlanner.NANOS = nanos; Tune.set("signalExplore", .03); Tune.set("verbExplore", verbExplore); }
     static final Body BODY = new Body(HOME, new Vec(1, 0, 0), Vec.ZERO, Mode.WALK, true, false, 400, 400);
 
     /** Unseen tick. truth != null: the player stands at truth with line of sight to the Echo (behind it), which only server truth knows. */

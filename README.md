@@ -13,7 +13,7 @@ A GOAP (goal-oriented action planning) agent whose action costs are learned onli
 
 ## What it does
 
-- **Plans with a search, not a policy.** Each Echo runs best-first GOAP over a set of actions (13 for the hunter), with beam widths 8, 3 and 2. The search is resumable across ticks, so a long plan is spread over several frames.
+- **Plans with a search, not a policy.** Each Echo runs best-first GOAP over a set of actions (17 for the hunter, including throwing rocks, breaking blocks, pillaring up and feinting), with beam widths 8, 3 and 2. The search is resumable across ticks, so a long plan is spread over several frames.
 - **Learns what each action costs.** A cost is the estimated chance that an action works in the current situation. It comes from two models, an online one and an offline one, described below.
 - **Stays inside a budget.** Planning aims for 8 ms, and the whole pack shares a 10 ms per-tick budget.
 - **Learns on both sides.** The simulated player uses the same agent base, the same learned-cost machinery and the same training loop.
@@ -25,7 +25,7 @@ A GOAP (goal-oriented action planning) agent whose action costs are learned onli
 flowchart LR
     W[World view] --> F[Features]
     F --> A[ARF per action<br/>online, MOA]
-    F --> C[CatBoost base<br/>offline, all 13 actions in one pass]
+    F --> C[CatBoost base<br/>offline, all 17 actions in one pass]
     C --> R[Bayesian logistic residual<br/>learned in play]
     A --> K[Action cost]
     R --> K
@@ -63,6 +63,22 @@ The player model is trained and gated the same way. The loop supports growing ro
 The held-out gate is the main safeguard here. Kill percentage is noisy and the opponent keeps changing, so a model has to win on log loss against data it never trained on before it replaces anything.
 
 ## Results
+
+### Verbs, escapes and hunt schema v5 (latest)
+
+Run `verbs5` continued `verbs4` for 3 generations of 64, 128 and 192 rounds, against a player that learns per decision (player schema v3). New since the earlier runs: rock throws, block breaking, pillaring and feints as actions; terrain and escape-route features (perch height, water, open and covered escape directions, the predictor's exits); stall time and rock readiness as features; per-decision trials for the player; and the player can now escape with the loot instead of the round ending at the loot.
+
+| Generation | Rounds | Kill % | Deaths per kill | Hunter AUC | Player AUC | Player loot % | Player escape % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 64 | 29.7 | 1.79 | .822 | .785 | 39.1 | 23.4 |
+| 1 | 128 | 20.3 | 2.00 | .805 | .773 | 36.7 | 21.9 |
+| 2 | 192 | 35.9 | .75 | .859 | .802 | 24.5 | 7.8 |
+
+Every generation passed the gate for both models (better held-out log loss than the previous model). Kill % is lower than in earlier runs because the player is far stronger; it is not a like-for-like comparison.
+
+**A/B with the player held fixed.** The `verbs4` hunter, the older `verbs3` hunter and no CatBoost model at all (online learner only) each played the same 256 rounds on unseen seeds against the same player. Kill % was 25.4, 28.5 and 30.1 (standard error about 2.8): no significant difference. The drop since the earlier runs comes from the player, mostly the armoured variant (kill % about 5-10 against it, about 50 without armour).
+
+**Action ablation.** The trainer also fits each model without the action columns. For the player the AUC drops from about .78 to .64, so it has learned which decision helps in which situation. For the hunter it does not drop at all (gain about .001): the hunter model rates how promising a situation is, not which action to take there. Its AUC of about .8 is real but does not help the planner choose. This is the main open problem.
 
 ### Hunter learning curve
 
@@ -123,7 +139,7 @@ The `loop30` hunter stays the shipped model: the `gen3` candidates beat the cons
 
 ### Plan timing
 
-The whole think step counts against the 8 ms clock, and CatBoost scores all actions in one pass. 77-89 % of plans finish inside the target. The remaining tail, up to about 12 ms, comes from setup: the spatial spot search and action building.
+The whole think step counts against the 8 ms clock, and CatBoost scores all actions in one pass. In earlier runs 77-89 % of plans finished inside the target. Since the terrain and escape-route features were added, a decision averages about 19 ms in training (16 Arena threads sharing the CPU) and 57 % run past 8 ms, so the setup work needs trimming again.
 
 ### Spawn layouts
 
@@ -143,18 +159,20 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 ## Limitations
 
 - The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
-- About 5 generations of training are behind the shipped brain, and `loop30` is still the best hunter model.
+- The shipped brain is the `verbs5` final model (hunt schema v5).
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
-- The held-out AUC of about .69 is modest.
-- The player model is weak. Its held-out AUC is .55 to .59, and in the generation after the player policy changes it can lose to a constant guess on log loss.
+- The hunter model does not tell actions apart (action ablation gain about .001), so in a fixed-player A/B it does no better than the online learner alone.
+- Climbing is rarely used: the player pillars only about 1.6 times a round, so there is little to learn from.
+- Echoes can spend long stretches near the player without landing a hit (about 40 s a round), and one can get stuck swimming in place.
 - The schema v2 hunter results rest on 3 short generations. They are an early signal, not a settled gain over `loop30`.
 - About 12 ms of plan-time tail remains from setup.
-- Two tests are known to be flaky: `HuntBrainTest.exploreTargetIsHeldAcrossReplans` and `SiegeTest.deterministicAndSealed`.
+- `SiegeTest.deterministicAndSealed` fails and `HuntBrainTest.exploreTargetIsHeldAcrossReplans` is flaky under load.
 - Pack talk is learned, coordinated roles are not. The Arena's scripted Coop and Siege modes (fixed roles, a fixed trust threshold for answering help) are switched off.
 - Every number here comes from the Arena. In Minecraft, behaviour has only been checked by hand.
 
 ## Roadmap
 
+- [ ] Make the hunter model action-aware: more exploration so the same situation sees different actions, and labels that score an action against the situation's baseline.
 - [ ] Plateau run: train until 3 stale generations.
 - [ ] Measure whether distinct pack roles (flanker, blocker, striker) emerge from the learned pack features and talk, replacing the scripted Coop and Siege modes for good.
 - [ ] Remove the setup-time tail in planning.

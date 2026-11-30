@@ -20,12 +20,14 @@ import lastnative.learn.HuntAdvice;
  * -Darena.playerModel=<file> makes a v2 world's macro learner advise as CatBoost base + live residual correction (HuntAdvice over this schema); a missing or unusable file = the old MoaCost.
  */
 final class PlayerSchema {
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     static final List<String> NAMES = List.of("nearest_echo", "hp", "echoes_10", "dist_loot", "dist_exit", "stamina", "has_loot", "dark", "in_strike", "shelter_recent",
-        "barricade_recent", "recent_damage", "in_shelter", "blocks_left", "arrows_left", "fire_uses_left", "pearl_available", "hazard_dist", "in_fence_enclosure");
+        "barricade_recent", "recent_damage", "in_shelter", "blocks_left", "arrows_left", "fire_uses_left", "pearl_available", "hazard_dist", "in_fence_enclosure",
+        // v3: own shelter state, what is known of the Echoes and their rocks
+        "shelter_phase", "shelter_height", "shelter_hit", "shelter_failed_recent", "echoes_known", "last_seen_age", "echo_spread", "rock_near", "ranged_hit_recent");
     static final List<String> ACTIONS = PlayerGoap.ACTS2;
     static final String FILE = "configs/schema/player_schema.json";
-    /** Journal file (per variant-seed folder) the trainer reads: one append-only JSON row {kind, x, result, run, round} per macro decision with its advantage label. */
+    /** Journal file (per variant-seed folder) the trainer reads: one append-only JSON row {kind, x, result, run, round, t, value, loss, late, propensity} per scored macro attempt (PlayerGoap.Att). */
     static final String JOURNAL = "echo-player.csv";
     /** Residual correction inputs: bias, nearest echo, hp, echoes within 10, has loot, in strike range. */
     private static final int[] PHI = {0, 1, 2, 6, 8};

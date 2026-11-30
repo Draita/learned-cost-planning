@@ -22,7 +22,7 @@ public final class HuntModel {
      * Action kinds in the order the "action" feature encodes them; new kinds go at the end. The action is categorical: besides the
      * NAMES columns a model may split on column NAMES.size() + i, which is 1 when the action is ACTIONS.get(i), else 0.
      */
-    public static final List<String> ACTIONS = List.of("move/q", "move/w", "wait", "freeze", "attack", "chase", "ambush", "shadow", "move/r", "follow", "watch", "signalA", "signalB");
+    public static final List<String> ACTIONS = List.of("move/q", "move/w", "wait", "freeze", "attack", "chase", "ambush", "shadow", "move/r", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint");
     private static final int ACTION = NAMES.indexOf("action");
     /** Gait feature: 0 for non-moving actions, 1 quiet, 2 walk, 3 run. */
     public static double gait(String kind) { return kind.equals("move/q") ? 1 : kind.equals("move/w") ? 2 : kind.equals("move/r") ? 3 : 0; }

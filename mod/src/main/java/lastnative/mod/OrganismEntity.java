@@ -470,6 +470,7 @@ public class OrganismEntity extends PathfinderMob implements GeoEntity {
         yHeadRot = Mth.approachDegrees(yHeadRot, hw, turnRate);
         setXRot(Mth.approachDegrees(getXRot(), Mth.clamp(pitch, -(float) c.headPitchLimit, (float) c.headPitchLimit), turnRate));
     }
+    void hop() { jumpFromGround(); }
     void faceTarget(Vec3 t) { face(t.x - getX(), t.z - getZ(), (float) ov.c.faceTurnRate); }
 
     // ---- animation (clips driven by synched data + actual velocity) ----

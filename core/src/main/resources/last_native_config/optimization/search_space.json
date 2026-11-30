@@ -452,13 +452,79 @@
       "unit": "ticks",
       "optimize": false
     },
+    "combat.rockDamage": {
+      "lo": 0.5,
+      "hi": 8,
+      "unit": "hp",
+      "optimize": false
+    },
+    "combat.rockMinRange": {
+      "lo": 0,
+      "hi": 8,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "combat.rockMaxRange": {
+      "lo": 8,
+      "hi": 32,
+      "unit": "blocks",
+      "optimize": false
+    },
+    "combat.rockWindup": {
+      "lo": 4,
+      "hi": 40,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "combat.rockRecovery": {
+      "lo": 10,
+      "hi": 200,
+      "unit": "ticks",
+      "optimize": false
+    },
+    "combat.rockSpeed": {
+      "lo": 0.5,
+      "hi": 3,
+      "unit": "blocks/tick",
+      "optimize": false
+    },
+    "combat.rockGravity": {
+      "lo": 0.02,
+      "hi": 0.1,
+      "unit": "blocks/tick2",
+      "optimize": false
+    },
+    "combat.rockNoise": {
+      "lo": 0,
+      "hi": 6,
+      "unit": "deg",
+      "optimize": false
+    },
+    "combat.breakRate": {
+      "lo": 1,
+      "hi": 10,
+      "unit": "x",
+      "optimize": false
+    },
+    "combat.breakMax": {
+      "lo": 1,
+      "hi": 20,
+      "unit": "s",
+      "optimize": false
+    },
+    "combat.climbMax": {
+      "lo": 2,
+      "hi": 10,
+      "unit": "blocks",
+      "optimize": false
+    },
     "combat.baseMoveSpeed": {
       "lo": 0.1,
       "hi": 0.5,
       "unit": "attribute",
       "optimize": false
     },
-    "combat.breakRate": {
+    "combat.echoBreakRate": {
       "lo": 0.05,
       "hi": 5.0,
       "unit": "x",
@@ -599,6 +665,12 @@
     "navigation.climbExposedCost": {
       "lo": 0.0,
       "hi": 200.0,
+      "unit": "cost",
+      "optimize": true
+    },
+    "navigation.crowdCost": {
+      "lo": 0.0,
+      "hi": 10.0,
       "unit": "cost",
       "optimize": true
     },

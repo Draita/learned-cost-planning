@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "names": [
     "nearest_echo",
     "hp",
@@ -19,7 +19,16 @@
     "fire_uses_left",
     "pearl_available",
     "hazard_dist",
-    "in_fence_enclosure"
+    "in_fence_enclosure",
+    "shelter_phase",
+    "shelter_height",
+    "shelter_hit",
+    "shelter_failed_recent",
+    "echoes_known",
+    "last_seen_age",
+    "echo_spread",
+    "rock_near",
+    "ranged_hit_recent"
   ],
   "actions": [
     "go_loot",

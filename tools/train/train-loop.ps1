@@ -17,7 +17,8 @@ param(
     [string]$Config = 'configs/arena/brain_train_mixed.json',
     [int]$Seeds = 8,                  # seeds per variant per generation (each variant of the config runs this many worlds)
     [int]$Rounds = 12,                # player lives per world per generation
-    [switch]$Showcase,                # record one fixed world (seed 4242, 3 rounds, same settings) with each generation's model: gen-NN/showcase/replay (+ final/)
+    [switch]$NoShowcase,              # showcase is ON by default: one fixed world (seed 4242, 1 round, same settings) per generation with that generation's model: gen-NN/showcase/replay (+ final/). Never feeds training or the gate
+    [switch]$Showcase,                # kept for old command lines (now the default)
     [int]$Plateau = 0,                # stop after this many generations in a row without progress (new hunter model not adopted AND kill % not above the best + 1); 0 = off
     [string]$RoundsSchedule = '',     # per-generation rounds, e.g. '6,12,18' (the last value repeats); overrides -Rounds
     [int]$Threads = 16,
@@ -29,7 +30,9 @@ param(
     [switch]$Player,                  # also train the Arena player's macro model (turns playerV2 on for the generation's worlds)
     [int]$League = 0,                 # with -Player: percent of worlds per generation that play a random older player model
     [string]$InitPlayerModel,
-    [int]$PlayerFolds = 5,            # with -Player: gate on every world of the latest generation, out of fold (train_echo_catboost.py --folds); 0 = one hashed world split
+    [int]$PlayerFolds = 5,
+    [int]$HunterFolds = 5,            # hunter gate the same way: every world of the latest generation, out of fold (a 1-world holdout made pass/fail noise); 0 = one hashed world split
+    [string]$PriorRun,                # continue an earlier run: its gen-NN journals train as older generations (oldest first, recency weighted), pair with -InitModel/-InitPlayerModel
     [switch]$FinalRefit,              # at the end, refit on all rows (gate vs current model and constant only) and use that as the final model if it passes
     [string]$Heap = '3g'
 )
@@ -39,11 +42,12 @@ $env:JAVA_HOME = 'C:/Program Files/Eclipse Adoptium/jdk-21.0.11.10-hotspot'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
 $dir = Join-Path $root "build\brain-train\$Run"
+$prior = if ($PriorRun) { @(Get-ChildItem (Join-Path $root "build\brain-train\$PriorRun") -Directory -Filter 'gen-*' | Sort-Object Name | ForEach-Object FullName) } else { @() }
 New-Item -ItemType Directory -Force $dir | Out-Null
 $init = Join-Path $root 'build\bd-loop.gradle'   # own build dir: does not fight another gradle run over build/
 'allprojects { layout.buildDirectory = file("${rootDir}/build-loop/${project.name}") }' | Set-Content -Encoding ascii $init
 $summary = Join-Path $dir 'summary.csv'
-if (-not (Test-Path $summary)) { 'gen,model,play_s,train_s,rounds,kill_pct,echo_deaths_per_round,deaths_per_kill,rows,heldout_logloss,const_logloss,prev_logloss,heldout_auc,gate,exit,p_model,p_rows,p_heldout_logloss,p_const_logloss,p_prev_logloss,p_heldout_auc,p_gate,p_exit,loot_pct,escape_pct' | Set-Content $summary }
+if (-not (Test-Path $summary)) { 'gen,model,play_s,train_s,rounds,kill_pct,echo_deaths_per_round,deaths_per_kill,rows,heldout_logloss,const_logloss,prev_logloss,heldout_auc,gate,exit,p_model,p_rows,p_heldout_logloss,p_const_logloss,p_prev_logloss,p_heldout_auc,p_gate,p_exit,loot_pct,escape_pct,kill_pct_first4,action_auc_gain,p_action_auc_gain' | Set-Content $summary }
 
 $current = $null
 if ($InitModel) { $current = Join-Path $dir 'model-init.json'; Copy-Item $InitModel $current -Force }
@@ -52,6 +56,9 @@ $pold = @()                           # earlier player models that passed the ga
 if ($InitPlayerModel) { $pcurrent = Join-Path $dir 'player-model-init.json'; Copy-Item $InitPlayerModel $pcurrent -Force }
 $t0 = Get-Date
 $lastGen = 0.0
+# seed0 from a stable hash of the run name: a -PriorRun continuation (or any other run) never replays the maps an earlier run trained/gated on
+$seed0 = [int]([BitConverter]::ToUInt32([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Run)), 0) % 1000000)
+"seeds: seed0 $seed0 + 100 * generation (from run name '$Run')"
 $stale = 0; $bestKill = -1.0
 # the same world every generation (fixed seed, own journals so it never feeds training): the replays show what changed
 function Record-Showcase([string]$where, [string]$model, [string]$pmodel) {
@@ -59,8 +66,8 @@ function Record-Showcase([string]$where, [string]$model, [string]$pmodel) {
     $sp = Get-Content $Config -Raw | ConvertFrom-Json
     $first = ($sp.variants.PSObject.Properties | Select-Object -First 1).Name
     $sp.variants = [pscustomobject]@{ showcase = $sp.variants.$first }
-    $sp.seeds = 1; $sp.seed0 = 4242; $sp.threads = 1; $sp.base.rounds = 3
-    $sp.base | Add-Member -NotePropertyName record -NotePropertyValue 3 -Force
+    $sp.seeds = 1; $sp.seed0 = 4242; $sp.threads = 1; $sp.base.rounds = 1
+    $sp.base | Add-Member -NotePropertyName record -NotePropertyValue 1 -Force
     if ($Player) { $sp.base | Add-Member -NotePropertyName playerV2 -NotePropertyValue $true -Force }
     $cf = Join-Path $sd 'showcase.json'; $sp | ConvertTo-Json -Depth 20 | Set-Content -Encoding ascii $cf
     $brainDir = Join-Path $sd 'brain'; $arenaDir = Join-Path $sd 'arena'; $replays = Join-Path 'build' 'arena-replays'
@@ -84,7 +91,7 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     if (Test-Path $gdir) { Remove-Item -Recurse -Force $gdir }
     # per-generation config: the config's variants, our seeds/rounds/threads, fresh worlds (seed0 moves on)
     $spec = Get-Content $Config -Raw | ConvertFrom-Json
-    $spec.seeds = $Seeds; $spec.seed0 = 11 + 100 * $g; $spec.threads = $Threads; $spec.base.rounds = $(if ($RoundsSchedule) { $rs = @($RoundsSchedule -split ',' | ForEach-Object { [int]$_ }); $rs[[Math]::Min($g, $rs.Count - 1)] } else { $Rounds })
+    $spec.seeds = $Seeds; $spec.seed0 = $seed0 + 100 * $g; $spec.threads = $Threads; $spec.base.rounds = $(if ($RoundsSchedule) { $rs = @($RoundsSchedule -split ',' | ForEach-Object { [int]$_ }); $rs[[Math]::Min($g, $rs.Count - 1)] } else { $Rounds })
     $cfgFile = Join-Path $dir "gen-$tag.json"
     if ($Player) { $spec.base | Add-Member -NotePropertyName playerV2 -NotePropertyValue $true -Force }
     $spec | ConvertTo-Json -Depth 20 | Set-Content -Encoding ascii $cfgFile
@@ -98,7 +105,7 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     if ($PlanNanos -gt 0) { $jvm += " -Darena.planNanos=$PlanNanos" }
     if ($PlanBudget -ge 0) { $jvm += " -Darena.planBudget=$PlanBudget" }
     "== generation ${g}: model $(if ($current) { Split-Path $current -Leaf } else { 'none (MoaCost)' }), $Seeds seeds x $($spec.base.rounds) rounds, $Threads threads"
-    if ($Showcase) { Record-Showcase $gdir $current $pcurrent }
+    if (-not $NoShowcase) { Record-Showcase $gdir $current $pcurrent }
     $p0 = Get-Date
     & .\gradlew.bat -q -I $init ":arena:campaign" "-Parena.jvm=$jvm" --args="$cfgFile $gdir\arena"
     if ($LASTEXITCODE) { throw "Arena generation $g failed" }
@@ -110,15 +117,18 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $kills = ($rows | Measure-Object -Property kill -Sum).Sum
     $deaths = ($rows | Measure-Object -Property deaths -Sum).Sum
     $killPct = if ($n) { 100 * $kills / $n } else { 0 }
+    # fair comparison across runs with different round counts: kill % over rounds 0-3 of every world only (a world = one rounds.csv; later rounds meet a pack that learned)
+    $early = @($rows | Where-Object { [int]$_.round -lt 4 })
+    $killFirst4 = if ($early.Count) { 100 * ($early | Measure-Object -Property kill -Sum).Sum / $early.Count } else { 0 }
     $dpr = if ($n) { $deaths / $n } else { 0 }
     $dpk = if ($kills -gt 0) { $deaths / $kills } else { 0 }
     $lootPct = if ($n) { 100 * ($rows | Measure-Object -Property looted -Sum).Sum / $n } else { 0 }
-    $escPct = if ($n) { 100 * ($rows | Measure-Object -Property fled -Sum).Sum / $n } else { 0 }
+    $escPct = if ($n -and $rows[0].PSObject.Properties['escaped']) { 100 * ($rows | Measure-Object -Property escaped -Sum).Sum / $n } else { 0 }   # looted = got the loot (escapes included), escaped = got out with it
 
     # retrain on all generations so far; the winner plays the next one
-    $gens = 0..$g | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) }
+    $gens = @($prior) + @(0..$g | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) })
     $out = Join-Path $dir "model-$tag.json"
-    $pyArgs = @($gens) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads)
+    $pyArgs = @($gens) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--folds', $HunterFolds)
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
     if ($current) { $pyArgs += @('--prev', $current) }
     $q0 = Get-Date
@@ -145,7 +155,7 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     }
     $f = { param($v) if ($null -eq $v) { '' } else { ('{0:F4}' -f [double]$v) } }
     ('{0},{1},{2:F0},{3:F0},{4},{5:F1},{6:F2},{7:F2},{8},{9},{10},{11},{12},{13},{14}' -f $g, $used, $play, $train, $n, $killPct, $dpr, $dpk,
-        $(if ($m) { $m.rows } else { '' }), (& $f $m.held_out_logloss), (& $f $m.const_logloss), (& $f $m.prev_logloss), (& $f $m.held_out_auc), $(if ($m) { $m.gate } else { 'no_metrics' }), $code) + (',{0},{1},{2},{3},{4},{5},{6},{7},{8:F1},{9:F1}' -f $pused, $(if ($pm) { $pm.rows } else { '' }), (& $f $pm.held_out_logloss), (& $f $pm.const_logloss), (& $f $pm.prev_logloss), (& $f $pm.held_out_auc), $(if ($Player) { if ($pm) { $pm.gate } else { 'no_metrics' } } else { '' }), $pcode, $lootPct, $escPct) | Add-Content $summary
+        $(if ($m) { $m.rows } else { '' }), (& $f $m.held_out_logloss), (& $f $m.const_logloss), (& $f $m.prev_logloss), (& $f $m.held_out_auc), $(if ($m) { $m.gate } else { 'no_metrics' }), $code) + (',{0},{1},{2},{3},{4},{5},{6},{7},{8:F1},{9:F1}' -f $pused, $(if ($pm) { $pm.rows } else { '' }), (& $f $pm.held_out_logloss), (& $f $pm.const_logloss), (& $f $pm.prev_logloss), (& $f $pm.held_out_auc), $(if ($Player) { if ($pm) { $pm.gate } else { 'no_metrics' } } else { '' }), $pcode, $lootPct, $escPct) + (',{0:F1}' -f $killFirst4) + (',{0},{1}' -f (& $f $m.action_auc_gain), (& $f $pm.action_auc_gain)) | Add-Content $summary
     $lastGen = ((Get-Date) - $p0).TotalMinutes
     if ($Player) { "  player model: gate $(if ($pm) { $pm.gate } else { '?' }) (exit $pcode), loot $([math]::Round($lootPct,1))%, escape $([math]::Round($escPct,1))%" }
     "generation ${g}: play $([math]::Round($play))s, train $([math]::Round($train))s, kill $([math]::Round($killPct,1))%, gate $(if ($m) { $m.gate } else { '?' }) (exit $code)"
@@ -156,7 +166,7 @@ for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
 }
 
 if ($FinalRefit -and $g -gt 0) {
-    $all = 0..($g - 1) | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) }
+    $all = @($prior) + @(0..($g - 1) | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) })
     $out = Join-Path $dir 'model-final-refit.json'
     $pyArgs = @($all) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--refit')
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
@@ -167,7 +177,7 @@ if ($FinalRefit -and $g -gt 0) {
 if ($pcurrent) { Copy-Item $pcurrent (Join-Path $dir 'echo-player-catboost.json') -Force; "final player model: $pcurrent -> $dir\echo-player-catboost.json" }
 if ($current) {
     Copy-Item $current (Join-Path $dir 'echo-hunt-catboost.json') -Force
-    if ($Showcase) { Record-Showcase (Join-Path $dir 'final') $current $pcurrent }
+    if (-not $NoShowcase) { Record-Showcase (Join-Path $dir 'final') $current $pcurrent }
     "final model: $current -> $dir\echo-hunt-catboost.json"
 } else { 'no model passed the gate' }
 "summary: $summary"

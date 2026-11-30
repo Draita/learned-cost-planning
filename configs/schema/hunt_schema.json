@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 5,
   "names": [
     "dist",
     "height",
@@ -30,7 +30,24 @@
     "depth",
     "side_deaths",
     "allies",
-    "intrusion"
+    "intrusion",
+    "target_perch",
+    "target_wet",
+    "target_unreachable",
+    "escape_open",
+    "escape_covered",
+    "spot_covers_exit",
+    "spot_guards_exit",
+    "habit_perch",
+    "habit_wet",
+    "habit_shelter",
+    "habit_hurt",
+    "mate_hp",
+    "mates_close",
+    "spot_light",
+    "route_loud",
+    "stall_seconds",
+    "rock_ready"
   ],
   "actions": [
     "move/q",
@@ -45,6 +62,10 @@
     "follow",
     "watch",
     "signalA",
-    "signalB"
+    "signalB",
+    "throw",
+    "break",
+    "climb",
+    "feint"
   ]
 }

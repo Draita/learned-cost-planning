@@ -83,6 +83,19 @@ public abstract class Params {
   @G("combat") public double attackRecovery;
   @G("combat") public double breakRate;
   @G("combat") public double attackStartFraction;
+  // rock throw (HUNT_ROCK): the ranged strike, same for Arena and mod. Range in blocks, windup/recovery in ticks, speed blocks/tick, gravity blocks/tick², noise degrees
+  @G("combat") public double rockDamage;
+  @G("combat") public double rockMinRange;
+  @G("combat") public double rockMaxRange;
+  @G("combat") public double rockWindup;
+  @G("combat") public double rockRecovery;
+  @G("combat") public double rockSpeed;
+  @G("combat") public double rockGravity;
+  @G("combat") public double rockNoise;
+  // break / climb (Echo verbs): break time = the block's breakSeconds / echoBreakRate, offered only up to breakMax seconds; a climb pillars at most climbMax blocks
+  @G("combat") public double echoBreakRate;
+  @G("combat") public double breakMax;
+  @G("combat") public double climbMax;
   @G("combat") public double hitReachSlack;
   @G("combat") public double attackKnockback;
   @G("combat") public double knockbackResistance;
@@ -114,6 +127,7 @@ public abstract class Params {
   @G("navigation") public double climbFastSpeed;
   @G("navigation") public double hurriedCrawlSpeed;
   @G("navigation") public double climbExposedCost;
+  @G("navigation") public double crowdCost;
   @G("navigation") public double pathFarRange;
   @G("navigation") public double pathHeuristicWeight;
   @G("navigation") public double timeWeightCalm;

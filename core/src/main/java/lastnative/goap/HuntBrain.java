@@ -31,7 +31,23 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     // move tally: the running attempt's kind and what happened in it
     private String attempt, attemptGoal;
     private boolean attemptNear, attemptHit, attemptFlank, attemptTogether;
+    /** Research counters: decisions whose first step was a throw / break / climb (offered counts are in the planner). */
+    public static final List<String> VERB_KINDS = List.of("throw", "break", "climb");
+    public final long[] chosen = new long[3];
+    /** Research counters, throw step: {issued, fail no sight, fail no strike, fail range, done, cut off before done, chosen again while the last plan opened with a throw}. */
+    public final long[] throwStat = new long[7];
+    /** Research counters, climb step: {issued, fail no goal, fail timeout, fail no path, done, cut off before done}. */
+    public final long[] climbStat = new long[6];
+    private Intent rockIntent, climbIntent; // the throw / climb intent under way
+    private List<Orders.Exit> scannedExits; private String scannedFor; // the exits of the last room scan of the prey (liveView at a sighting) and whose
+    /** A throw winding up or in flight, or a climb at its column: like a strike under way, the verb runs to its end or its own fail checks
+     *  before a routine replan, a director order or hint, or a situation turn drops the plan (dropped mid-way it never executed, and the learner saw no reason). */
+    private boolean committed() {
+        return plan != null && intent != null && (intent == rockIntent || intent == climbIntent && flat(body, intent.target()) < 1.2);
+    }
     private long attemptTick, attemptHitAt, lastOwnHit = Long.MIN_VALUE / 2, lastAllyHit = Long.MIN_VALUE / 2;
+    /** Tick of the last rock throw this brain started, and of its first replan (the stall clock runs from there until a hit). */
+    private long lastThrow = Long.MIN_VALUE / 2, huntStart = Long.MIN_VALUE / 2;
     private double attemptLoss;
 
     private Seen last;
@@ -90,21 +106,47 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     }
     static final int TRIAL = 200, TRIAL_GAP = 100, RELEVANT = 32, PROGRESS = 2;
     static final Set<String> PASSIVE = Set.of("wait", "freeze", "ambush", "shadow", "follow", "watch");
-    public static final List<String> KINDS = List.of("move/q", "move/w", "move/r", "wait", "freeze", "attack", "chase", "ambush", "shadow", "follow", "watch", "signalA", "signalB");
+    public static final List<String> KINDS = List.of("move/q", "move/w", "move/r", "wait", "freeze", "attack", "chase", "ambush", "shadow", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint");
     private final List<Open> open = new ArrayList<>();
     private final Map<String, Long> triedAt = new HashMap<>();
     private Open current; // the attempt of the step being run
     private double propensity = 1;
 
     public static MoaCost moaFor(java.nio.file.Path log) { return moaFor(log, MoaCost.Learning.LEARN); }
-    public static MoaCost moaFor(java.nio.file.Path log, MoaCost.Learning mode) { return new MoaCost(log, KINDS, HuntPlanner.FEATURES, mode); }
+    public static MoaCost moaFor(java.nio.file.Path log, MoaCost.Learning mode) {
+        MoaCost m = new MoaCost(log, KINDS, HuntPlanner.FEATURES, mode);
+        m.stallSlot = HuntPlanner.STALL;
+        return m;
+    }
+
+    /**
+     * The hunt ended with no verdict (round timed out, player left or lost for long, session over): every attempt still open and unhit is journaled
+     * TIMEOUT (the trainer weighs it as a weak failure, more the longer the pack went without hurting the player). One that already hurt the
+     * player is scored as usual; a death never reaches here (died() censors).
+     */
+    public void timeout() {
+        scoreHits(o -> true);
+        closeAll(o -> true, MoaCost.Result.TIMEOUT, last == null ? null : uuid(last.player()));
+    }
+
+    /** The round ended with the player dead (or the brain is being replaced): attempts that hurt the player are scored now (the STRIKE wait would never
+     *  come), the rest are censored (the kill credit for them is the trainer's long-horizon soft credit). */
+    public void finish() {
+        scoreHits(o -> true);
+        closeAll(o -> true, MoaCost.Result.CENSORED, last == null ? null : uuid(last.player()));
+    }
+
+    /** Scores the open attempts that already hurt the player (picked by which) as usual: a hit is never cancelled or failed by a later close. */
+    private void scoreHits(java.util.function.Predicate<Open> which) {
+        for (Open o : List.copyOf(open)) if (o.hitAt >= 0 && which.test(o)) close(o, result(outcome(true, o.flank, o.together, o.loss)), o.a.target());
+    }
     /** One model may serve any number of brains; each keeps its own memory, attempts and random stream. */
     public void moa(MoaCost m) { moa = m; brain.moa = m; open.clear(); triedAt.clear(); current = null; }
 
     /** The predictor horizon (seconds: 60, 180 or 300) that answers a question about sec seconds ahead. */
     public static int horizon(int sec) { return sec <= 60 ? 60 : sec <= 180 ? 180 : 300; }
 
-    private static boolean strikes(String kind) { return kind.equals("attack") || kind.equals("chase"); }
+    private static boolean strikes(String kind) { return kind.equals("attack") || kind.equals("chase") || kind.equals("throw") || kind.equals("break") || kind.equals("climb"); }
 
     private static UUID uuid(String s) {
         if (s == null) return null;
@@ -290,13 +332,22 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     public double knob(String name) { return tune.get(name); }
     /** Packmates for the planner (null = unknown) and whether another Echo holds the chase (NaN = unknown). */
     public void mates(List<HuntPlanner.Mate> mates, double chaseHeld) { brain.mates = mates; brain.chaseHeld = chaseHeld; }
+
+    /** Where the packmates stand and their next few blocks toward their targets: route cost, not a rule (navigation.crowdCost). */
+    private java.util.Set<Long> crowd() {
+        var m = brain.mates;
+        if (m == null || m.isEmpty() || !CROWD) return null;
+        return Nav.crowd(m.stream().map(x -> new Vec[] {x.pos(), x.target()}).toList(), CROWD_AHEAD);
+    }
+    static final int CROWD_AHEAD = 6, ROCK_FLIGHT = 20, OPEN_TIMEOUT = 400;
+    static final boolean CROWD = !"false".equals(System.getProperty("echo.crowd")); // -Decho.crowd=false: routes ignore packmates (A/B)
     /** A signal heard (which 0 = A, 1 = B) from dist blocks away, now. */
     public void heardSignal(int which, double dist) { heardAt[which] = now; heardDist[which] = dist; }
     /** The signal the plan just gave (1 = A, 2 = B, 0 = none); the host plays it. Cleared by the call. */
     public int takeSignal() { int s = signalOut; signalOut = 0; return s; }
     /** Spot and strike tick of the plan under way, for the intent a pack mate reads; null when the plan has no strike step. */
     public Aim aim() {
-        if (plan == null || plan.end() == null || plan.steps().stream().noneMatch(a -> a.name().equals("attack"))) return null;
+        if (plan == null || plan.end() == null || plan.steps().stream().noneMatch(a -> strikes(Actions.kind(a.name())))) return null; // any striking step (attack, chase, throw, break, climb)
         int at = plan.end().at();
         return at < 0 || at >= spots.size() ? null : new Aim(spots.get(at).pos(), plan.end().tick());
     }
@@ -341,6 +392,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         // hit by a player (entity attackers are "namespace:type", falls have none): fight back for a while, each hit renews it
         if (p.damage() > 0 && p.attacker() != null && p.attacker().indexOf(':') < 0) {
             hurtTick = fightTick = now;
+            brain.hurtBy(p.attacker());
             // punishment: hit by the player before its own strike landed (a lone or badly timed charge) fails that strike
             closeAll(o -> strikes(o.a.kind()) && o.hitAt < 0, MoaCost.Result.FAILURE, uuid(p.attacker()));
             double lost = p.damage() / Math.max(1, p.body().maxHealth()); // own loss: counts against every attempt open now
@@ -395,15 +447,21 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         boolean turned = next.ambush() != sit.ambush() || next.above() != sit.above() || next.fleeing() != sit.fleeing() || next.pursue() != sit.pursue();
         sit = next;
         if (passive) {
+            scoreHits(o -> true);
             closeAll(o -> true, MoaCost.Result.CANCELLED, null);
             plan = null; intent = null; issued = null; couldStrike = strike;
             return null;
         }
-        if (turned) { plan = null; intent = null; planTick = now - (long) tune.get("replan"); }
+        if (turned && !committed()) { plan = null; intent = null; planTick = now - (long) tune.get("replan"); }
         // a climb under way finishes on the intent already issued: no replan, no new path, no freeze mid-wall (unless stuck)
-        if (p.body().mode().climb() && issued != null && !issued.path().isEmpty() && !failed) { couldStrike = strike; return null; }
+        if (p.body().mode().climb() && issued != null && !issued.path().isEmpty() && !failed) {
+            couldStrike = strike;
+            tally(dist); // attempts keep their clocks during a climb: hits are scored, deadlines close on time
+            if (moa != null) attempts(s);
+            return null;
+        }
         boolean abort = issued != null && issued.act() == Act.ATTACK && !strike;
-        if (abort) closeAll(o -> strikes(o.a.kind()), MoaCost.Result.CANCELLED, s == null ? null : uuid(s.player()));
+        if (abort) { scoreHits(o -> strikes(o.a.kind())); closeAll(o -> strikes(o.a.kind()), MoaCost.Result.CANCELLED, s == null ? null : uuid(s.player())); }
         if (failed) exploreLock = null;
         if (failed && plan != null) {
             failedSteps++;
@@ -416,7 +474,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
             plan = null; planTick = now - (long) tune.get("replan");
         }
         // a strike in progress is not interrupted by routine replanning
-        boolean striking = issued != null && issued.act() == Act.ATTACK && plan != null && intent != null && strike && s != null && now - stepTick < STRIKE;
+        boolean striking = issued != null && issued.act() == Act.ATTACK && plan != null && intent != null && strike && s != null && now - stepTick < STRIKE || committed();
         boolean arrived = done && !doneWas; // the body reached its target just now
         doneWas = done;
         if (!striking && (pending || now - planTick >= (plan == null ? Math.min(20, tune.get("replan")) : tune.get("replan")) || arrived || failed || newSight || damage > 0 || strike != couldStrike
@@ -434,6 +492,8 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
             step = 0; intent = null; stepTick = now; planless = false;
         }
         Intent out = plan == null ? null : advance(s, done, strike);
+        if (rockIntent != null && intent != rockIntent) { throwStat[5]++; rockIntent = null; }
+        if (climbIntent != null && intent != climbIntent) { climbStat[5]++; climbIntent = null; }
         if (abort && out == null) out = still(Act.FREEZE, null, "goap: hold fire");
         tally(dist);
         if (moa != null) attempts(s);
@@ -448,6 +508,15 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         return issued = out;
     }
 
+    /** Seconds until the next rock throw is allowed (rockWindup + rockRecovery ticks after the last one); 0 = ready. */
+    double rockIn() { return Math.max(0, (lastThrow + config.rockWindup + config.rockRecovery - now) / 20.0); }
+
+    /** Seconds since the pack (this Echo or an ally) last hurt the player; with no hit yet, since this hunt's first plan. */
+    double stall() {
+        if (huntStart <= Long.MIN_VALUE / 4) huntStart = now;
+        return Math.max(0, now - Math.max(huntStart, Math.max(lastOwnHit, lastAllyHit))) / 20.0;
+    }
+
     /** Called by the session when the body hits the player; the running attempt scores 1 on the next tick. */
     public void landed() { landed(null); }
 
@@ -460,9 +529,18 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         if (v == null) return;
         for (Open o : open) {
             if (o.hitAt >= 0 && now - o.hitAt < TOGETHER_WINDOW) o.together = true;
-            if (o.hitAt < 0 && o.inRange && v.equals(o.a.target())) hit(o, false, near);
+            if (o.hitAt < 0 && o.inRange && v.equals(o.a.target()) && blocks(o)) hit(o, false, near);
         }
     }
+
+    /** Team credit only for a part in the hit: a strike, a spot that covered an escape direction or guarded an exit, or standing within BLOCK_NEAR of the player. */
+    private boolean blocks(Open o) {
+        if (strikes(o.a.kind())) return true;
+        double[] x = o.a.x();
+        if (x.length > HuntPlanner.GUARDS_EXIT && (x[HuntPlanner.COVERS_EXIT] == 1 || x[HuntPlanner.GUARDS_EXIT] > 0)) return true;
+        return last != null && now - seenTick <= 40 && flat(body, last.pos()) <= BLOCK_NEAR;
+    }
+    static final double BLOCK_NEAR = 10;
 
     /** victim: the player hit (D4); only a strike aimed at that player (or at nobody known) is credited. */
     public void landed(String victim) {
@@ -530,11 +608,18 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         brain.strikeBoost = now < strikeUntil ? tune.get("strikeBoost") : 1;
         brain.quietSide = quietSide;
         brain.signalReady = tune.get("signalOn") > 0 && now - lastSignal >= tune.get("signalCooldown");
+        brain.rockIn = rockIn(); brain.stall = stall();
         for (int k = 0; k < 2; k++) { boolean fresh = now - heardAt[k] <= HEARD_KEEP; brain.heard[2 * k] = fresh ? heardDist[k] : Double.NaN; brain.heard[2 * k + 1] = fresh ? now - heardAt[k] : Double.NaN; }
         brain.lock = exploreLock != null ? "explore" : null;
+        brain.noRoute = noRoute; brain.preyId = known ? last.player() : null;
+        // exits are room geometry: the last room scan at a sighting of this player stays known after the live view lapses (never one the Echo did not scan)
+        if (known && liveView != null && liveView.space() != null) { scannedExits = DirectorHunt.exits(liveView); scannedFor = last.player(); }
+        brain.exits = known && scannedExits != null && last.player().equals(scannedFor) ? scannedExits : null;
         var r = brain.think(new HuntPlanner.Query(body, now, forecasts, known ? last.pos().add(0, 1.62, 0) : null, known ? last.look() : null, m, strike,
             banned, visited.stream().filter(v -> now - v.tick() >= EXPLORE_TICKS).map(Stop::pos).toList(), sit), hunt);
+        boolean wasThrow = plan != null && !plan.steps().isEmpty() && Actions.kind(plan.steps().get(0).name()).equals("throw");
         spots = r.spots(); forecasts = r.forecasts(); plan = r.plan(); propensity = r.propensity(); planless = plan == null;
+        if (plan != null && !plan.steps().isEmpty()) { int v = VERB_KINDS.indexOf(Actions.kind(plan.steps().get(0).name())); if (v >= 0) chosen[v]++; if (v == 0 && wasThrow) throwStat[6]++; }
         Vec target = firstMove(plan, spots);
         exploreLock = plan != null && plan.goal().name().equals("explore") ? target : null;
 
@@ -612,11 +697,11 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         // a re-issued order only extends its deadline: keep the plan (and the strike windup) unless kind or position changed
         boolean same = Objects.equals(pos, orderPos) && (until < 0) == (orderUntil < 0) && (strike < 0) == (strikeUntil < 0);
         orderPos = pos; orderUntil = until; strikeUntil = strike;
-        if (!same) { plan = null; planTick = Long.MIN_VALUE / 4; }
+        if (!same && !committed()) { plan = null; planTick = Long.MIN_VALUE / 4; }
     }
 
     /** DirectorHunt hint: the player's position only (no velocity, predictions or combat effect). Starts the lost clock again. */
-    public void hint(Vec pos, long tick) { hintPos = pos; hintTick = tick; plan = null; planTick = Long.MIN_VALUE / 4; }
+    public void hint(Vec pos, long tick) { hintPos = pos; hintTick = tick; if (!committed()) { plan = null; planTick = Long.MIN_VALUE / 4; } }
 
 
     /** Ticks since the last glance of QUICK_GLANCE or longer, or the last hint; since spawn when never seen. */
@@ -682,7 +767,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                     if (flat(body, to) < .8) { next(); continue; }
                     if (intent != null && !done) return null;
                     boolean quiet = part[2].equals("q");
-                    var path = Nav.huntPath(world, body, to, eyes(), quiet, config);
+                    var path = Nav.huntPath(world, body, to, eyes(), quiet, config, crowd());
                     if (path.steps().isEmpty()) { banned.add(to); return fail(); }
                     Mode mode = quiet ? Mode.SNEAK : part[2].equals("r") ? Mode.RUN : Mode.WALK;
                     return intent = new Intent(quiet ? Act.FIND_CONCEALMENT : Act.INTERCEPT, to, path.steps(),
@@ -706,8 +791,45 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                 case "ambush", "shadow", "follow" -> {
                     return intent != null ? null : (intent = still(Act.WAIT, last.pos(), "goap: " + part[0]));
                 }
+                case "feint" -> { // run off out of sight; the plan goes on from there
+                    Vec to = spots.get(Integer.parseInt(part[1])).pos();
+                    if (flat(body, to) < .8) { next(); continue; }
+                    if (intent != null && !done) return null;
+                    var path = Nav.huntPath(world, body, to, eyes(), false, config, crowd());
+                    if (path.steps().isEmpty()) { banned.add(to); return fail(); }
+                    return intent = new Intent(Act.INTERCEPT, to, path.steps(), Mode.RUN, null, List.of(), null, null, "goap: feint");
+                }
+                case "break" -> { // walk to the block that keeps the player out of reach and break it (the body digs once in reach)
+                    Vec c = brain.breach;
+                    if (c == null || !world.solid(c.bx(), c.by(), c.bz())) { if (intent != null) { next(); continue; } return fail(); }
+                    if (now - stepTick > OPEN_TIMEOUT) return fail();
+                    if (intent != null) return null;
+                    boolean reach = body.add(0, 1.6, 0).dist(c.add(0, .5, 0)) <= config.reach + 1.5;
+                    List<Step> path = reach ? List.of() : Nav.huntPath(world, body, brain.standFor(c, body), eyes(), false, config, crowd()).steps();
+                    if (path.isEmpty() && !reach) return fail();
+                    return intent = new Intent(Act.BREAK_OBSTRUCTION, c, path, Mode.RUN, c, List.of(), null, last == null ? null : last.player(), "goap: break");
+                }
+                case "climb" -> { // walk to the foot of the player's pillar and pillar up beside it to its height
+                    if (Double.isNaN(brain.climbTo) || last == null) { climbIntent = null; climbStat[1]++; return fail(); }
+                    if (body.y() >= brain.climbTo - .5) { if (climbIntent != null) climbStat[4]++; climbIntent = null; next(); continue; }
+                    if (now - stepTick > OPEN_TIMEOUT) { climbIntent = null; climbStat[2]++; return fail(); }
+                    if (intent != null) return null;
+                    Vec base = brain.standFor(Vec.cell(last.pos().bx(), (int) brain.climbTo - 1, last.pos().bz()), body);
+                    List<Step> path = flat(body, base) < 1 ? List.of() : Nav.huntPath(world, body, base, eyes(), false, config, crowd()).steps();
+                    if (path.isEmpty() && flat(body, base) >= 1) { climbStat[3]++; return fail(); }
+                    climbStat[0]++;
+                    return climbIntent = intent = new Intent(Act.HUNT_CLIMB, new Vec(base.x(), brain.climbTo, base.z()), path, Mode.RUN, last.pos(), List.of(), null, last.player(), "goap: climb");
+                }
+                case "throw" -> { // rock: stand, wind up and throw at the player in view; the step is over after the windup and the flight
+                    if (s == null || !strike) { rockIntent = null; throwStat[s == null ? 1 : 2]++; return fail(); }
+                    double d = flat(body, s.pos());
+                    if (d > config.rockMaxRange + 2) { rockIntent = null; throwStat[3]++; return fail(); }
+                    if (intent != null && now - stepTick >= config.rockWindup + ROCK_FLIGHT) { if (rockIntent != null) throwStat[4]++; rockIntent = null; next(); continue; }
+                    if (intent == null) { lastThrow = now; throwStat[0]++; } // the brain's own cooldown starts with the windup (the body keeps a backstop timer)
+                    return intent != null ? null : (rockIntent = intent = new Intent(Act.HUNT_ROCK, s.pos(), List.of(), Mode.FREEZE, s.pos().add(0, 1.2, 0), List.of(), null, s.player(), "goap: throw"));
+                }
                 case "attack", "chase" -> {
-                    if (!strike) closeAll(o -> strikes(o.a.kind()), MoaCost.Result.CANCELLED, null);
+                    if (!strike) { scoreHits(o -> strikes(o.a.kind())); closeAll(o -> strikes(o.a.kind()), MoaCost.Result.CANCELLED, null); }
                     if (!strike || s == null && (last == null || now - seenTick > LOST_CHASE)) return fail();
                     Vec at = s != null ? s.pos() : lead(); // out of sight for a moment: keep running where the player was heading
                     boolean moved = intent != null && flat(intent.target(), at) > RETARGET;
@@ -715,7 +837,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                     if (intent != null && !moved) { next(); continue; }
                     if (moved && budget != null && !budget.allow(now)) return null; // re-target on a later tick, inside the shared budget
                     long t0 = System.nanoTime();
-                    var path = Nav.huntPath(world, body, at, eyes(), false, config);
+                    var path = Nav.huntPath(world, body, at, eyes(), false, config, crowd());
                     if (budget != null) budget.spend(System.nanoTime() - t0);
                     // no route closer (player in a deep pond, up a pillar, behind a wall): the strike failed, the learners hear it, and the forced strike below is not re-issued for this spot
                     if (path.steps().isEmpty() && flat(body, at) > NEAR) { noRoute = at; return fail(); }
@@ -736,7 +858,10 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     private void next() { step++; intent = null; stepTick = now; }
     private Intent fail() {
         if (plan != null && step < plan.steps().size()) {
-            String kind = Actions.kind(plan.steps().get(step).name());
+            String name = plan.steps().get(step).name(), kind = Actions.kind(name);
+            // a step that fails on its first tick never reached attempts(): open its attempt as attempts() would have, so the failure is journaled for this decision
+            if (moa != null && (strikes(kind) && latest(kind) == null || now - triedAt.getOrDefault(kind, -1L - TRIAL_GAP) >= TRIAL_GAP)) begin(name, kind, null);
+            scoreHits(o -> o.a.kind().equals(kind));
             closeAll(o -> o.a.kind().equals(kind), MoaCost.Result.FAILURE, null);
         }
         failedSteps++; plan = null; planTick = now - (long) tune.get("replan") + 10; intent = null; return null;
