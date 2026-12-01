@@ -38,6 +38,31 @@ public final class Nav {
         return w.traversable(x, z) && fits(w, x, y, z, n) && !bad(w, x, y, z) && !w.liquid(x, y, z)
             && (wallAdj(w, x, y, z) || w.solid(x, y - 1, z) || ledge(w, x, y, z, n));
     }
+    /** A body shut in a pocket (under 48 reachable cells, e.g. inside a canopy): the breakable block in reach on the pocket's edge nearest `to`, else null. */
+    public static Vec digOut(WorldView w, Config c, Vec pos, Vec to) {
+        if (c.echoBreakRate <= 0) return null;
+        ArrayDeque<int[]> q = new ArrayDeque<>(); Set<Long> seen = new HashSet<>(); q.add(new int[] {pos.bx(), pos.by(), pos.bz()}); seen.add(key(pos.bx(), pos.by(), pos.bz()));
+        while (!q.isEmpty() && seen.size() < 48) { // const: a pocket, not a room
+            int[] a = q.poll();
+            for (Mode[] ms : new Mode[][] { STAND, LOW, UP }) expand(w, a[0], a[1], a[2], ms[0].cells(), ms == UP, 1, (x, y, z) -> { if (seen.add(key(x, y, z))) q.add(new int[] {x, y, z}); });
+        }
+        if (seen.size() >= 48) return null;
+        for (int dy = 0; dy < STAND[0].cells(); dy++) { // the body's own column first: a head in the leaves fits nowhere, so nothing else is reachable
+            int y = pos.by() + dy; double s = w.breakSeconds(pos.bx(), y, pos.bz());
+            if (w.solid(pos.bx(), y, pos.bz()) && s > 0 && s / c.echoBreakRate <= c.breakMax) return Vec.cell(pos.bx(), y, pos.bz());
+        }
+        Vec eye = pos.add(0, 1.6, 0), best = null; double bd = Double.MAX_VALUE; int r = (int) Math.ceil(c.reach);
+        for (int x = pos.bx() - r; x <= pos.bx() + r; x++) for (int y = pos.by() - 1; y <= pos.by() + 3; y++) for (int z = pos.bz() - r; z <= pos.bz() + r; z++) {
+            double s = w.breakSeconds(x, y, z); Vec v = Vec.cell(x, y, z);
+            if (!w.solid(x, y, z) || s <= 0 || s / c.echoBreakRate > c.breakMax || eye.dist(v.add(0, .5, 0)) > c.reach + 1) continue;
+            boolean edge = false;
+            for (int i = 0; i < 4 && !edge; i++) for (int dy = -2; dy <= 0 && !edge; dy++) edge = seen.contains(key(x + DIRS[i][0], y + dy, z + DIRS[i][1])); // const: orthogonal, body height
+            if (!edge) continue;
+            double d = (to == null ? -v.dist(pos) : v.dist(to)) + (y - pos.by()) * .1;
+            if (d < bd) { bd = d; best = v; }
+        }
+        return best;
+    }
     private static boolean bad(WorldView w, int x, int y, int z) { return w.hazard(x, y, z) || w.hazard(x, y - 1, z); }
     static long key(int x, int y, int z) { return ((long) (x & 0x1FFFFF) << 42) | ((long) (z & 0x1FFFFF) << 21) | (y & 0x1FFFFF); } // const: 21 bit packed cell coordinates
     private static double d3(int ax, int ay, int az, int bx, int by, int bz) {
@@ -65,7 +90,7 @@ public final class Nav {
             }
             return;
         }
-        if (!w.solid(x, y - 1, z) && (wallAdj(w, x, y, z) || ledge(w, x, y, z, n))) return;
+        if (!w.solid(x, y - 1, z) && !w.liquid(x, y, z) && (wallAdj(w, x, y, z) || ledge(w, x, y, z, n))) return; // a swimmer beside the bank still swims on
         for (int[] d : DIRS) {
             int nx = x + d[0], nz = z + d[1];
             boolean diag = d[0] != 0 && d[1] != 0;
@@ -78,7 +103,7 @@ public final class Nav {
             if (diag && (!fits(w, x + d[0], y, z, n) || !fits(w, x, y, z + d[1], n))) continue;
             for (int k = 0; k <= drop; k++) {
                 if (!fits(w, nx, y - k, nz, n + k)) break;
-                if (w.solid(nx, y - k - 1, nz)) { s.move(nx, y - k, nz); break; }
+                if (w.solid(nx, y - k - 1, nz) || w.liquid(nx, y - k, nz)) { s.move(nx, y - k, nz); break; } // water carries the body: a swimmer in a pond is reachable (liquidDanger prices it)
             }
         }
     }

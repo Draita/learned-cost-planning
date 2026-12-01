@@ -179,12 +179,13 @@ public final class Arena {
     }
 
     /** A standable cell, centred: clampIn keeps the raw x/z, and an off-centre spawn can put the body box into the next block (frozen all round). */
-    private Vec cell(Vec v) { Vec c0 = room.clampIn(v); return new Vec(Math.floor(c0.x()) + .5, c0.y(), Math.floor(c0.z()) + .5); }
+    Vec cell(Vec v) { Vec c0 = room.clampIn(v); return new Vec(Math.floor(c0.x()) + .5, c0.y(), Math.floor(c0.z()) + .5); }
 
     /** Standable is not enough: the full standing height must be clear and there must be a way off (a hilltop or pit cell can have none). */
-    private boolean ok(Vec v) {
+    private boolean ok(Vec v) { return free(v, room.nests[0]); }
+    boolean free(Vec v, Vec to) {
         for (int k = 0; k < Math.ceil(cfg.entityHeight); k++) if (room.solid(v.bx(), v.by() + k, v.bz())) return false;
-        return v.dist(room.nests[0]) < 2 || !room.path(v, room.nests[0]).isEmpty();
+        return v.dist(to) < 2 || !room.path(v, to).isEmpty();
     }
 
     /** calib spawn "front": the fighter stands 4 blocks inside the -z wall facing +z; Echo i is 8 ahead, sideways 0,-3,+3,-6 (Session.spawn / spot). */

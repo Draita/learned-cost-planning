@@ -113,7 +113,11 @@ final class Echo extends EchoBehaviour {
     int hurtT;
     /** Tools: ticks left burning, and the tick of the last in-fire damage (Tools.tick). */
     int burnT; long fireAt = -1000; boolean burnFire;
-    private int idx, kinBlock, sidx; private long swimAt; private List<Step> swim;
+    private int idx, kinBlock, sidx; private long swimAt, wetSince; private List<Step> swim; private Vec wetFrom;
+    /** In the water this long with under WET_STALL_DIST of headway = stuck (the step fails, the learner sees it). */
+    static final int WET_STALL_TICKS = 100; static final double WET_STALL_DIST = 2;
+    /** Within this of its target a move has arrived (think's done). */
+    static final double ARRIVE = 1.2;
     private boolean bodyStuck, wasStuck;
     private int stuckT;
     private Act lastAct;
@@ -158,7 +162,7 @@ final class Echo extends EchoBehaviour {
     boolean hunting() { return hp > 0 && activity == Activity.HUNT; }
     Memory memory() { return mem; }
     /** = heard(PLAYER_SEEN): a told sighting becomes the hint and the prey. */
-    void know(UUID player, Vec at, long now) { boolean n = needs(at, now); if (n) { hintPos = at; hintTick = now; } know(player, n, at, now); }
+    void know(UUID player, Vec at, long seen, long now) { boolean n = needs(at, now); if (n) { hintPos = at; hintTick = now; } know(player, n, at, seen, now); }
     /** A hint resets the plan: only re-send when it moved on or went stale. */
     boolean needs(Vec at, long now) { return hintPos == null || flat(hintPos, at) > 4 || now - hintTick > 200; }
     long seenAge(long now) { return last == null ? Long.MAX_VALUE : now - seenTick; }
@@ -178,7 +182,7 @@ final class Echo extends EchoBehaviour {
     }
 
     /** The scripted body has no HuntBrain hint to read: remember where the pack call pointed. */
-    @Override public boolean joinHunt(UUID target, Vec at, long now) { hintPos = at; hintTick = now; return super.joinHunt(target, at, now); }
+    @Override public boolean joinHunt(UUID target, Vec at, long seen, long now) { hintPos = at; hintTick = now; return super.joinHunt(target, at, seen, now); }
 
     /** Mind.control: percept, EchoBehaviour.decide, creature tick, else EchoBehaviour.idle. */
     void control(long now) {
@@ -227,7 +231,7 @@ final class Echo extends EchoBehaviour {
     private Move think(Percept q, long now) {
         o.d(Drive.AGGRESSION, aggression); o.d(Drive.STRESS, stress);
         Intent cur = issued == null ? null : issued.intent();
-        boolean done = cur != null && !cur.path().isEmpty() && flat(pos, cur.target()) < 1.2;
+        boolean done = cur != null && !cur.path().isEmpty() && flat(pos, cur.target()) < ARRIVE;
         var cord = co == null ? null : co.order(this, now); // a coop staging order replaces the director's (a re-sent order only extends it)
         if (director != null) {
             var dord = director.order(now, creature.lostFor(), creature.lastSeen(), creature.seenAge(), pos, DirectorHunt.exits(null), DirectorHunt.guess(null));
@@ -359,7 +363,7 @@ final class Echo extends EchoBehaviour {
         } else { if (rockT > 0) a.m.rockCut++; rockT = 0; }
         if (in.act() == Act.BREAK_OBSTRUCTION && in.target() != null) { // BodyActions.breakBlock: in reach, stand and dig
             Vec bt = in.target(); int bx = bt.bx(), by = bt.by(), bz = bt.bz();
-            if (a.room.solid(bx, by, bz) && body().eye().dist(bt.add(0, .5, 0)) <= a.eReach() + 1.5) {
+            if (a.room.solid(bx, by, bz) && body().eye().dist(bt.add(0, .5, 0)) <= c.reach + 1.5) { // = BodyActions.breakBlock and HuntBrain's break step (config reach)
                 hold = true; turn(bt.x() - pos.x(), bt.z() - pos.z(), 360);
                 double sec = a.room.breakSeconds(bx, by, bz);
                 if (sec < 0 || c.echoBreakRate <= 0) breakT = 0;
@@ -377,7 +381,8 @@ final class Echo extends EchoBehaviour {
         // motor
         List<Step> path = in.path();
         // deep water (head under): Nav only walks, so it plans no way out of a pit (and a brain that is waiting never tries); float up and swim out along Room.path to the target, else to the nearest bank
-        boolean swimming = ph.wet && (swim != null || a.room.liquid(pos.bx(), pos.by() + 1, pos.bz())); // stays on until the body is out of the water
+        // latched: at the surface ph.wet drops for a moment, and handing the body back to the Nav path there made the two controllers cancel out (bobbing in place for a whole round)
+        boolean swimming = swim != null && !(ph.ground && !ph.wet) || ph.wet && a.room.liquid(pos.bx(), pos.by() + 1, pos.bz()); // stays on until the body stands on dry ground
         int idx0 = idx;
         if (swimming) {
             if (swim == null || now - swimAt >= 20) {
@@ -395,7 +400,10 @@ final class Echo extends EchoBehaviour {
                     && flat(path.get(idx).pos(), pos) <= c.speed(path.get(idx).mode()) / 20.0) idx++;
         Step tgt = idx < path.size() ? path.get(idx) : null;
         if (swimming) { sidx = idx; idx = idx0; }
-        if (tgt != null && tgt.mode().climb() && !hold
+        // = OrganismEntity.motor: a climb run under two blocks high, on solid ground at both ends, is ordinary stepping, not a climb (without this the
+        // body met every one-block step down that Nav marks as a climb with "climb lost", and an Echo beside one stood failing the same route all round)
+        boolean stepping = tgt != null && tgt.mode().climb() && !posture.climb() && ordinaryRun(path, swimming ? sidx : idx, pos);
+        if (tgt != null && tgt.mode().climb() && !hold && !stepping
                 && !(Nav.climbContact(a.room, pos.bx(), pos.by(), pos.bz(), tgt.mode().cells()) && Nav.climbContact(a.room, tgt.pos().bx(), tgt.pos().by(), tgt.pos().bz(), tgt.mode().cells()))) {
             cur = new Intent(Act.WAIT, pos, List.of(), Mode.WALK, null, List.of(), null, null, "climb lost"); idx = 0; // the planner sees the stuck flag and replans
             bodyStuck = true; ph.vx = ph.vz = 0;
@@ -403,6 +411,7 @@ final class Echo extends EchoBehaviour {
         }
         Mode want = tgt != null ? tgt.mode() : in.mode() != null ? in.mode() : posture;
         if (tgt == null && want.climb()) want = want.silent ? Mode.SNEAK : Mode.WALK;
+        if (stepping) want = Mode.WALK;
         posture = want;
         double sp = hold || want == Mode.FREEZE || want == Mode.SIT || want == Mode.SLEEP ? 0 : eSpeed(want) / 20.0 * (now < slowUntil ? .5 : 1);
         double px = pos.x(), pz = pos.z(), ty = tgt != null ? tgt.pos().y() : pos.y();
@@ -440,12 +449,43 @@ final class Echo extends EchoBehaviour {
         pos = ph.pos();
         if (fall > 0) hp -= fall;
         if (tgt != null && sp > 0) bodyStuck = ph.stuck || kinBlock > KIN_STUCK && ph.still > 0; else ph.still = 0;
+        // walked to the end of its path (or given none) yet short of where the step needs it: a move or a climb not at its target (Nav gave a
+        // partial route), a break with the block out of reach. The body cannot finish the step, which would otherwise stand there until a replan
+        // that picks the same step again; it fails like a stuck body (OrganismEntity.motor does the same)
+        if (tgt == null && !swimming && !hold && shortOf(in)) bodyStuck = true;
+        // a wet stall counts only while there is somewhere to go: steps left and the goal out of reach (an Echo holding in the water, e.g. striking a swimmer, is not stuck)
+        Vec goal = in.target() != null ? in.target() : path.isEmpty() ? null : path.get(path.size() - 1).pos();
+        boolean going = tgt != null && goal != null && flat(pos, goal) > (in.act() == Act.ATTACK ? a.eReach() : ARRIVE);
+        if ((ph.wet || swimming) && going) { // a swim that makes no headway is stuck, even though the body keeps moving
+            if (wetFrom == null) { wetFrom = pos; wetSince = now; }
+            else if (now - wetSince >= WET_STALL_TICKS) { if (flat(pos, wetFrom) < WET_STALL_DIST && sp > 0) bodyStuck = true; wetFrom = pos; wetSince = now; }
+        } else wetFrom = null;
         // facing: the wind-up faced the target above; else the look-at point, else the direction of travel
         if (!climbing && windup == 0) {
             if (in.lookAt() != null) turn(in.lookAt().x() - pos.x(), in.lookAt().z() - pos.z(), c.faceTurnRate);
             else if (Math.hypot(ph.vx, ph.vz) > 1e-4) turn(ph.vx, ph.vz, c.walkTurnRate);
         }
         return strike;
+    }
+
+    /** = OrganismEntity.ordinaryRun: the climb steps from `from` rise under Climb.MIN_RISE above the feet and stand on solid ground at both ends. */
+    private boolean ordinaryRun(List<Step> path, int from, Vec feet) {
+        int top = Integer.MIN_VALUE, j = from;
+        for (; j < path.size() && path.get(j).mode().climb(); j++) top = Math.max(top, path.get(j).pos().by());
+        Step first = path.get(from), end = path.get(j - 1);
+        return lastnative.core.Climb.ordinary(top - feet.by(), a.room.solid(first.pos().bx(), first.pos().by() - 1, first.pos().bz()), a.room.solid(end.pos().bx(), end.pos().by() - 1, end.pos().bz()));
+    }
+
+    /** The step's target is not reached where its path ends: see moveReal (= OrganismEntity.shortOf). */
+    private boolean shortOf(Intent in) {
+        Vec t = in.target();
+        if (t == null) return false;
+        return switch (in.act()) {
+            case INTERCEPT, FIND_CONCEALMENT -> !in.path().isEmpty() && flat(pos, t) >= ARRIVE;
+            case HUNT_CLIMB -> flat(pos, t) >= ARRIVE;
+            case BREAK_OBSTRUCTION -> a.room.solid(t.bx(), t.by(), t.bz()) && body().eye().dist(t.add(0, .5, 0)) > a.cfg.reach + 1.5;
+            default -> false;
+        };
     }
 
     private boolean valid(Player t, double reach) {
@@ -477,7 +517,7 @@ final class Echo extends EchoBehaviour {
     /** Next round: forget the raider (prey, sightings, orders); keep Memory (facts, kin) and learners. */
     void newRound() {
         resolveAttack(false);
-        if (a.real) { cur = null; idx = 0; kinBlock = hurtT = 0; bodyStuck = wasStuck = false; lastAct = null; posture = Mode.WALK; pos = settled(pos); ph.tp(pos); }
+        if (a.real) { cur = null; idx = 0; kinBlock = hurtT = 0; bodyStuck = wasStuck = false; swim = null; wetFrom = null; lastAct = null; posture = Mode.WALK; pos = settled(pos); ph.tp(pos); }
         creature = new HuntBrain(o, a.cfg, a.room, null, mem, a.tune);
         creature.budget = a.planBudget;
         if (a.real) { creature.live(() -> a.liveView(creature.lastSeen())); creature.moa(a.hunter); }

@@ -7,6 +7,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MoaCostTest {
+    /** These check the adaptive random forest, off by default (MoaCost.ARF): on for each test, back to the default after. */
+    @org.junit.jupiter.api.BeforeEach void arfOn() { MoaCost.ARF = true; }
+    @org.junit.jupiter.api.AfterEach void arfOff() { MoaCost.ARF = Boolean.getBoolean("moa.arf"); }
+
     @Test void learnsWhereAnActionWorksAndReplays(@TempDir Path dir) {
         Path log = dir.resolve("moa.csv");
         var m = new MoaCost(log, List.of("go"), 1);

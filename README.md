@@ -3,7 +3,7 @@
 A GOAP (goal-oriented action planning) agent whose action costs are learned online instead of tuned by hand. A pack of predators ("Echoes") hunts a simulated player in a headless voxel arena. The player is a planning agent too, and learns from its own outcomes. Tactics are never scripted: every behaviour comes out of the learned costs. The same code also compiles into a Minecraft 1.21.1 Fabric mod, where the Echoes hunt real players.
 
 <p align="center"><img src="docs/figures/fig4_replay.gif" width="860"></p>
-<sub>A recorded Arena round from the `verbs5` final model (showcase seed 4242), seen from above: the Echo pack hunting the simulated player.</sub>
+<sub>A recorded Arena round from the `lcp15` final model (showcase seed 4242), seen from above: the Echo pack hunting the simulated player.</sub>
 
 <p align="center"><img src="docs/figures/fig9_terrain.png" width="560"></p>
 <sub>The terrain of one recorded round (a 160 × 160 arena), shaded by biome and height, with water depth and tree canopies. The white line is the player's path, red lines are Echo paths (each dot is where it ended), and the purple square is the nest.</sub>
@@ -24,7 +24,7 @@ A GOAP (goal-oriented action planning) agent whose action costs are learned onli
 ```mermaid
 flowchart LR
     W[World view] --> F[Features]
-    F --> A[ARF per action<br/>online, MOA]
+    F --> A[Online learner per action<br/>MOA, ARF optional]
     F --> C[CatBoost base<br/>offline, all 17 actions in one pass]
     C --> R[Bayesian logistic residual<br/>learned in play]
     A --> K[Action cost]
@@ -40,7 +40,7 @@ flowchart LR
 <details>
 <summary>How the cost is learned</summary>
 
-Every action has an online adaptive random forest (ARF, from MOA). It starts neutral and updates after each outcome. On top of that sits an offline CatBoost base model. CatBoost scores all 13 actions in a single pass, which matters for the time budget. A Bayesian logistic residual layer (`HuntAdvice`) corrects the CatBoost estimate during play, so a world can drift away from the offline model without retraining.
+Every action has an online learner (MOA). By default it prices an action by its own success rate, (wins + 1) / (tries + 2), which starts at 50 % and sharpens with evidence. The adaptive random forest (ARF) is still in the code but off (`-Dmoa.arf=true` turns it on), because it costs about 0.75 ms a row in the tick and adds nothing to the hunter while CatBoost advises. On top of that sits an offline CatBoost base model. CatBoost scores all 13 actions in a single pass, which matters for the time budget. A Bayesian logistic residual layer (`HuntAdvice`) corrects the CatBoost estimate during play, so a world can drift away from the offline model without retraining.
 
 The training data is a journal of rows, each holding the features at decision time, the action taken and a success or failure label. Only success and failure outcomes teach the models. The Echo hunter and the Arena player share one base class (`AgentBrain`) that owns the journal row format and the outcome settling, so both sides learn through the same path.
 
@@ -64,7 +64,62 @@ The held-out gate is the main safeguard here. Kill percentage is noisy and the o
 
 ## Results
 
-### Verbs, escapes and hunt schema v5 (latest)
+### 15 generations from scratch (`lcp15`, latest)
+
+Run `lcp15` starts from nothing: no CatBoost model, no player model and empty journals. It trains 15 generations of 192 rounds each (2 variants × 8 seeds × 12 rounds) against the learning player, at a recency half-life of 3 generations. Generation 0 runs on the online learners alone. From generation 1 on, each generation plays with the models that passed the gate the generation before.
+
+| Gen | Kill % | Loot % | Escape % | Hunter AUC | Hunter gate | Player AUC | Player gate | Hunter action gain | Player action gain |
+|---:|---:|---:|---:|---:|---|---:|---|---:|---:|
+| 0 | 23.4 | 52.1 | 33.3 | .790 | pass | .731 | pass | -.004 | .142 |
+| 1 | 43.2 | 24.5 | 12.5 | .751 | pass | .768 | pass | .005 | .160 |
+| 2 | 29.2 | 38.5 | 22.9 | .781 | kept | .769 | pass | -.002 | .158 |
+| 3 | 33.3 | 38.0 | 24.0 | .771 | pass | .780 | kept | .003 | .156 |
+| 4 | 30.7 | 34.9 | 21.9 | .798 | pass | .773 | pass | -.003 | .159 |
+| 5 | 37.5 | 33.9 | 15.1 | .745 | kept | .763 | pass | .002 | .139 |
+| 6 | 42.7 | 27.6 | 8.3 | .798 | kept | .766 | kept | .001 | .150 |
+| 7 | 36.5 | 30.7 | 14.6 | .777 | pass | .778 | pass | .007 | .163 |
+| 8 | 35.4 | 35.9 | 25.0 | .795 | pass | .780 | kept | .002 | .149 |
+| 9 | 34.4 | 26.6 | 10.4 | .847 | pass | .775 | kept | .008 | .161 |
+| 10 | 42.2 | 31.8 | 15.6 | .854 | kept | .766 | kept | .002 | .141 |
+| 11 | 34.9 | 40.1 | 21.9 | .791 | kept | .770 | kept | .002 | .153 |
+| 12 | 38.5 | 30.2 | 16.7 | .829 | kept | .781 | pass | .003 | .147 |
+| 13 | 47.4 | 27.6 | 14.6 | .768 | kept | .770 | kept | .001 | .113 |
+| 14 | 35.9 | 38.0 | 24.5 | .774 | pass | .770 | kept | .002 | .151 |
+
+"pass" means the new model beat the constant baseline and the previous model on held-out worlds and played the next generation; "kept" means the previous model stayed. Kill % averages 32 over generations 0-4, 37 over 5-9 and 40 over 10-14, while the player also improves. The hunter model was frozen from generation 10 to 13 (`model-09` kept four times), yet the kill rate kept rising to 47 % at generation 13. That gain comes from the online journals, which learn every round on top of a fixed offline model, and from answering the player model that passed at generation 12. The hunter's action gain stays near zero for the whole run (see the action ablation below). [docs/hunt-feature-audit.md](docs/hunt-feature-audit.md) traces why and lists the fixes.
+
+**Same world, every generation.** Each generation's models also play one round on three fixed showcase seeds (4242, 4243, 4244). These rounds never feed training or the gate, so they show how play on one map changes as the models change.
+
+![Same-seed showcase grid](docs/figures/fig12_showcase_grid.png)
+<sub>Top-down tracks on the three showcase maps for every third generation and the final model. Blue is the player, orange the Echoes, and the X marks where the round ended. Early rounds are long chases across open ground. By generation 9-12 the pack closes in near the player's start, while the player more often holds out to the time limit or escapes.</sub>
+
+![Showcase outcome per generation](docs/figures/fig13_showcase_outcomes.png)
+<sub>Round length and outcome of every showcase round. One round per seed is noisy. Use it to look at how play changes, not to score it.</sub>
+
+| Seed | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | final |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 4242 | dead 1652 | dead 730 | dead 1074 | dead 826 | dead 960 | dead 1952 | dead 1768 | dead 1434 | dead 1846 | dead 530 | dead 998 | dead 634 | dead 574 | dead 726 | dead 486 | dead 2290 |
+| 4243 | dead 610 | timeout | dead 488 | dead 1306 | timeout | dead 734 | dead 1264 | dead 828 | dead 1080 | dead 552 | dead 722 | dead 458 | escaped 2142 | dead 520 | dead 730 | timeout |
+| 4244 | dead 2492 | dead 870 | dead 1192 | dead 1256 | dead 768 | escaped 2232 | dead 906 | dead 680 | dead 1070 | timeout | escaped 2278 | dead 1274 | timeout | dead 1102 | timeout | dead 1220 |
+
+<sub>Outcome and ticks to the end of the round (timeout = 3000 ticks).</sub>
+
+![Player outcomes per generation](docs/figures/fig11_player_outcomes.png)
+<sub>`lcp15`: loot, escape and kill per generation.</sub>
+
+![Kill percentage per round, per generation](docs/figures/fig1_learning_curve.png)
+<sub>Kill rate per round index within each generation. Generation 0 sits lowest, at about 20 %. Late generations start at 53-60 % and fall during the generation as the player's online learner adapts.</sub>
+
+![Generation comparison](docs/figures/fig2_gen_comparison.png)
+<sub>Kill %, Echo deaths per round and Echo deaths per kill per generation.</sub>
+
+![Hunter held-out log loss and AUC against baselines](docs/figures/fig3_catboost_heldout.png)
+<sub>Hunter model on held-out worlds against the constant baseline and the previous model.</sub>
+
+![Action-column ablation](docs/figures/fig10_action_ablation.png)
+<sub>Removing the action columns drops the player model's held-out AUC by about .15. The hunter model's barely moves (gain about .00-.01).</sub>
+
+### Verbs, escapes and hunt schema v5
 
 Run `verbs5` continued `verbs4` for 3 generations of 64, 128 and 192 rounds, against a player that learns per decision (player schema v3). New since the earlier runs: rock throws, block breaking, pillaring and feints as actions; terrain and escape-route features (perch height, water, open and covered escape directions, the predictor's exits); stall time and rock readiness as features; per-decision trials for the player; and the player can now escape with the loot instead of the round ending at the loot.
 
@@ -79,21 +134,6 @@ Every generation passed the gate for both models (better held-out log loss than 
 **A/B with the player held fixed.** The `verbs4` hunter, the older `verbs3` hunter and no CatBoost model at all (online learner only) each played the same 256 rounds on unseen seeds against the same player. Kill % was 25.4, 28.5 and 30.1 (standard error about 2.8): no significant difference. The drop since the earlier runs comes from the player, mostly the armoured variant (kill % about 5-10 against it, about 50 without armour).
 
 **Action ablation.** The trainer also fits each model without the action columns. For the player the AUC drops from about .78 to .64, so it has learned which decision helps in which situation. For the hunter it does not drop at all (gain about .001): the hunter model rates how promising a situation is, not which action to take there. Its AUC of about .8 is real but does not help the planner choose. This is the main open problem.
-
-![Action-column ablation](docs/figures/fig10_action_ablation.png)
-<sub>Removing the action columns drops the player model's held-out AUC by .15-.18; the hunter model's does not move (gain .000-.001).</sub>
-
-![Player outcomes per generation](docs/figures/fig11_player_outcomes.png)
-<sub>`verbs5`: loot 39 / 37 / 25 %, escape 23 / 22 / 8 %, kill 30 / 20 / 36 % for generations 0-2.</sub>
-
-![Kill percentage per round, per generation](docs/figures/fig1_learning_curve.png)
-<sub>Kill rate per round index within each generation. `verbs4` stays at about 29-31 %; `verbs5` generation 1 dips mid-generation, generation 2 peaks at about 45 %.</sub>
-
-![Generation comparison](docs/figures/fig2_gen_comparison.png)
-<sub>Kill %, Echo deaths per round and Echo deaths per kill for `verbs4` and `verbs5`.</sub>
-
-![Hunter held-out log loss and AUC against baselines](docs/figures/fig3_catboost_heldout.png)
-<sub>Hunter model on held-out worlds: AUC .82 / .81 / .86 in `verbs5`, log loss well under the constant baseline.</sub>
 
 The sections below are earlier runs, kept for reference.
 
@@ -165,16 +205,20 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - **Waiting has a price.** A passive step (wait, hold, watch) that ends with the player neither in range nor seen is labelled a failure, and standing with no plan while there is a lead is scored as a wait. Otherwise idling never enters the training data and costs nothing.
 - **A strike needs a route.** A strike whose path search finds no step closer to the player counts as a failed strike.
 - **One body model.** The Arena body uses the mod entity's hitbox: it shrinks to 1.4 blocks when crawling, and it reports failure for as long as it stays stuck, so a blocked route gets dropped and learned from. Spawn cells are centred and need headroom and a path out.
+- **Every spawn has a way out.** The simulated player's spawn needs the same free body and path to its goal as an Echo's, and redraws otherwise. A standable pocket under a canopy used to freeze it for a whole round.
+- **Water carries a route.** Nav lets a body swim at the surface (priced by its liquid danger), so a player in a pond can be reached and struck, not waited out from the bank. The player's own routes price a swim at 3x a walk, so it doesn't sit in a lake either.
+- **Boxed in, dig out.** A body with nowhere to go (its head in the leaves, or under 48 reachable cells) breaks the block towards its goal, starting with its own column.
+- **A failed step is dropped.** A climb that reports stuck is no longer treated as "still under way", which used to hold the stuck intent for good. Goals are tested as soon as a child node is made, so a search the clock cuts still returns the best whole plan it reached.
 - **Arena workers** are daemon threads, so a world that crashes can't keep a training run alive.
 
 ## Limitations
 
 - The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
-- The shipped brain is the `verbs5` final model (hunt schema v5).
+- The shipped brain is the `verbs5` final model (hunt schema v5). `lcp15` (final hunter `model-14`, player `player-model-12`) has not been released into the mod yet.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The hunter model does not tell actions apart (action ablation gain about .001), so in a fixed-player A/B it does no better than the online learner alone.
 - Climbing is rarely used: the player pillars only about 1.6 times a round, so there is little to learn from.
-- Echoes can spend long stretches near the player without landing a hit (about 40 s a round), and one can get stuck swimming in place.
+- Echoes can spend long stretches near the player without landing a hit. Long holds remain where the scripted clan director orders an Echo to hold a spot.
 - The schema v2 hunter results rest on 3 short generations. They are an early signal, not a settled gain over `loop30`.
 - About 12 ms of plan-time tail remains from setup.
 - `SiegeTest.deterministicAndSealed` fails and `HuntBrainTest.exploreTargetIsHeldAcrossReplans` is flaky under load.

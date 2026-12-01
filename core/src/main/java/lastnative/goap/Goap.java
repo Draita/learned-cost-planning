@@ -21,7 +21,9 @@ public final class Goap {
         public final List<Plan<S>> candidates = new ArrayList<>();
     }
 
-    private record Node<S>(S state, Node<S> parent, Action<S> via, int depth, double g, long order) {
+    /** f = g plus the caller's lower bound on the cost still to pay (A* order); = g without a bound. */
+    private record Node<S>(S state, Node<S> parent, Action<S> via, int depth, double g, long order, double f) {
+        Node(S state, Node<S> parent, Action<S> via, int depth, double g, long order) { this(state, parent, via, depth, g, order, g); }
         List<Action<S>> path() {
             Deque<Action<S>> out = new ArrayDeque<>();
             for (Node<S> n = this; n.via != null; n = n.parent) out.addFirst(n.via);
@@ -36,14 +38,24 @@ public final class Goap {
 
     public static <S> Plan<S> plan(S start, List<Goal<S>> goals, List<Action<S>> actions, ToDoubleFunction<S> chance,
                                    int maxDepth, int maxNodes, long maxNanos, Stats<S> stats) {
+        return plan(start, goals, actions, chance, maxDepth, maxNodes, maxNanos, stats, null);
+    }
+
+    /**
+     * As above, best-first on g + bound(state) (A*). bound must never exceed the cost still to pay before any goal of positive priority is done
+     * (admissible): the best plan found by a full search is then the same, and a search cut by the node cap or the clock reaches a far goal
+     * instead of spending the budget on cheap detours that lead nowhere. null = no bound (plain best-first on cost).
+     */
+    public static <S> Plan<S> plan(S start, List<Goal<S>> goals, List<Action<S>> actions, ToDoubleFunction<S> chance,
+                                   int maxDepth, int maxNodes, long maxNanos, Stats<S> stats, ToDoubleFunction<S> bound) {
         List<Goal<S>> open = goals.stream().filter(g -> !g.done().test(start)).toList();
         if (open.isEmpty()) return null;
         double maxPriority = open.stream().mapToDouble(Goal::priority).max().orElse(0);
         long deadline = System.nanoTime() + maxNanos;
-        PriorityQueue<Node<S>> frontier = new PriorityQueue<>((x, y) -> { int c = Double.compare(x.g, y.g); return c != 0 ? c : Long.compare(x.order, y.order); }); // = comparingDouble(g).thenComparingLong(order), without the lambda chain
+        PriorityQueue<Node<S>> frontier = new PriorityQueue<>((x, y) -> { int c = Double.compare(x.f, y.f); return c != 0 ? c : Long.compare(x.order, y.order); }); // = comparingDouble(f).thenComparingLong(order), without the lambda chain
         long order = 0;
         Map<S, Double> closed = new HashMap<>();
-        frontier.add(new Node<>(start, null, null, 0, 0, order++));
+        frontier.add(new Node<>(start, null, null, 0, 0, order++, bound == null ? 0 : Math.max(0, bound.applyAsDouble(start))));
         Plan<S> best = null;
         double bestUtility = 0;
         int expanded = 0;
@@ -51,7 +63,7 @@ public final class Goap {
             if (expanded >= maxNodes) { stats.bounded = true; break; }
             if (System.nanoTime() > deadline) { stats.bounded = stats.timedOut = true; break; } // live guard only
             Node<S> n = frontier.poll();
-            if (n.g >= maxPriority - bestUtility) break;         // nothing further can beat the best utility
+            if (n.f >= maxPriority - bestUtility) break;         // nothing further can beat the best utility
             Double seen = closed.get(n.state);
             if (seen != null && seen <= n.g) continue;
             closed.put(n.state, n.g);
@@ -76,10 +88,16 @@ public final class Goap {
                 stats.children++;
                 if (next.equals(n.state)) continue;
                 double childG = n.g + Math.max(0, a.cost().applyAsDouble(n.state));
-                if (maxPriority - childG <= bestUtility) continue; // a child this costly cannot beat the best utility
+                double childF = bound == null ? childG : childG + Math.max(0, bound.applyAsDouble(next));
+                if (maxPriority - childF <= bestUtility) continue; // a child this costly cannot beat the best utility
                 Double done = closed.get(next); // closed costs only fall, so this child would be skipped when polled anyway
                 if (done != null && done <= childG) continue;
-                frontier.add(new Node<>(next, n, a, n.depth + 1, childG, order++));
+                Node<S> child = new Node<>(next, n, a, n.depth + 1, childG, order++, childF);
+                // goals are also tested as a child is made, not only when it is polled: a search the clock cuts still returns the best goal it reached
+                // (a whole plan, never a partial route); a finished search returns the same plan, since a better one costs less than maxPriority - bestUtility
+                double cp = Math.min(1, chance.applyAsDouble(next));
+                for (Goal<S> goal : open) if (goal.priority() * cp - childG > bestUtility && goal.done().test(next)) { bestUtility = goal.priority() * cp - childG; best = new Plan<>(goal, child.path(), next, childG, bestUtility); }
+                frontier.add(child);
             }
         }
         stats.nodes = expanded;
@@ -213,7 +231,10 @@ public final class Goap {
                     if (maxPriority - childG <= bestUtility) continue;
                     Double done = closed.get(next);
                     if (done != null && done <= childG) continue;
-                    frontier.add(new Node<>(next, n, a, n.depth + 1, childG, order++));
+                    Node<S> child = new Node<>(next, n, a, n.depth + 1, childG, order++);
+                    double cp = Math.min(1, chance.applyAsDouble(next)); // goals tested as the child is made, as in plan()
+                    for (Goal<S> goal : open) if (goal.priority() * cp - childG > bestUtility && goal.done().test(next)) { bestUtility = goal.priority() * cp - childG; best = new Plan<>(goal, child.path(), next, childG, bestUtility); }
+                    frontier.add(child);
                 }
             }
             return true;

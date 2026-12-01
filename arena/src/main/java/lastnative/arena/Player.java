@@ -67,8 +67,11 @@ final class Player {
         shieldOn = g == null ? a.c.shield : g.shield(); apples = g == null ? 0 : g.apples(); kbRes = g == null ? 0 : g.kb(); tier = g == null ? "config" : g.name();
         if (a.c.player.equals("goap")) { // raider: spawns spawnDist from the target nest (round % territories) and loots it, as "smart"
             goal = a.room.nests[a.round % a.T]; round = a.round;
-            double ang = a.rng.nextDouble() * 2 * Math.PI;
-            Vec sp = a.room.clampIn(goal.add(Math.cos(ang) * a.c.spawnDist, 0, Math.sin(ang) * a.c.spawnDist));
+            Vec sp = null;
+            for (int k = 0; k < 12 && (sp == null || !a.free(sp, goal)); k++) { // a standable pocket under canopy can be walled in: redraw until there is a way to the goal
+                double ang = a.rng.nextDouble() * 2 * Math.PI;
+                sp = a.cell(goal.add(Math.cos(ang) * a.c.spawnDist, 0, Math.sin(ang) * a.c.spawnDist));
+            }
             ph.tp(sp); pos = ph.pos(); this.yaw = Math.toDegrees(Math.atan2(-(goal.x() - sp.x()), goal.z() - sp.z()));
             gp = new PlayerGoap(this);
         }

@@ -19,12 +19,13 @@ param(
     [int]$Rounds = 12,                # player lives per world per generation
     [switch]$NoShowcase,              # showcase is ON by default: one fixed world (seed 4242, 1 round, same settings) per generation with that generation's model: gen-NN/showcase/replay (+ final/). Never feeds training or the gate
     [switch]$Showcase,                # kept for old command lines (now the default)
+    [string]$ShowcaseSeeds = '4242',  # fixed showcase worlds, e.g. '4242,4243,4244': the first goes to showcase/, the others to showcase-<seed>/
     [int]$Plateau = 0,                # stop after this many generations in a row without progress (new hunter model not adopted AND kill % not above the best + 1); 0 = off
     [string]$RoundsSchedule = '',     # per-generation rounds, e.g. '6,12,18' (the last value repeats); overrides -Rounds
     [int]$Threads = 16,
     [long]$PlanNanos = 0,             # -Darena.planNanos (0 = Arena default, the mod's 8 ms); pin both for hosts that differ
     [long]$PlanBudget = -1,           # -Darena.planBudget (-1 = default 10 ms per tick, 0 = no shared budget)
-    [double]$HalfLife = 3,            # generations until a row weighs half
+    [double]$HalfLife = 1.5,          # generations until a row weighs half (older generations played against opponents that no longer exist)
     [switch]$BalanceWorlds,
     [string]$InitModel,
     [switch]$Player,                  # also train the Arena player's macro model (turns playerV2 on for the generation's worlds)
@@ -34,7 +35,8 @@ param(
     [int]$HunterFolds = 5,            # hunter gate the same way: every world of the latest generation, out of fold (a 1-world holdout made pass/fail noise); 0 = one hashed world split
     [string]$PriorRun,                # continue an earlier run: its gen-NN journals train as older generations (oldest first, recency weighted), pair with -InitModel/-InitPlayerModel
     [switch]$FinalRefit,              # at the end, refit on all rows (gate vs current model and constant only) and use that as the final model if it passes
-    [string]$Heap = '3g'
+    [string]$Heap = '3g',
+    [int]$Start = 0                   # resume a run at this generation: earlier gen-NN folders stay, the models in use are the last that passed in summary.csv
 )
 $ErrorActionPreference = 'Stop'
 if ($Generations -le 0 -and $Minutes -le 0) { throw 'give -Generations and/or -Minutes' }
@@ -61,12 +63,14 @@ $seed0 = [int]([BitConverter]::ToUInt32([Security.Cryptography.SHA256]::Create()
 "seeds: seed0 $seed0 + 100 * generation (from run name '$Run')"
 $stale = 0; $bestKill = -1.0
 # the same world every generation (fixed seed, own journals so it never feeds training): the replays show what changed
-function Record-Showcase([string]$where, [string]$model, [string]$pmodel) {
-    $sd = Join-Path $where 'showcase'; New-Item -ItemType Directory -Force $sd | Out-Null
+$scSeeds = @($ShowcaseSeeds -split ',' | ForEach-Object { [long]$_ })
+function Record-Showcase([string]$where, [string]$model, [string]$pmodel) { foreach ($sc in $scSeeds) { Record-One $where $model $pmodel $sc } }
+function Record-One([string]$where, [string]$model, [string]$pmodel, [long]$scSeed) {
+    $sd = Join-Path $where $(if ($scSeed -eq $scSeeds[0]) { 'showcase' } else { "showcase-$scSeed" }); New-Item -ItemType Directory -Force $sd | Out-Null
     $sp = Get-Content $Config -Raw | ConvertFrom-Json
     $first = ($sp.variants.PSObject.Properties | Select-Object -First 1).Name
     $sp.variants = [pscustomobject]@{ showcase = $sp.variants.$first }
-    $sp.seeds = 1; $sp.seed0 = 4242; $sp.threads = 1; $sp.base.rounds = 1
+    $sp.seeds = 1; $sp.seed0 = $scSeed; $sp.threads = 1; $sp.base.rounds = 1
     $sp.base | Add-Member -NotePropertyName record -NotePropertyValue 1 -Force
     if ($Player) { $sp.base | Add-Member -NotePropertyName playerV2 -NotePropertyValue $true -Force }
     $cf = Join-Path $sd 'showcase.json'; $sp | ConvertTo-Json -Depth 20 | Set-Content -Encoding ascii $cf
@@ -83,7 +87,16 @@ function Record-Showcase([string]$where, [string]$model, [string]$pmodel) {
     $dest = Join-Path $sd 'replay'
     if ($new) { Copy-Item $new.FullName $dest -Recurse -Force; "  showcase replay -> $dest" } else { '  showcase: no replay written' }
 }
-for ($g = 0; ($Generations -le 0 -or $g -lt $Generations); $g++) {
+if ($Start -gt 0) {
+    $done = @(Import-Csv $summary | Where-Object { [int]$_.gen -lt $Start })
+    Set-Content $summary ((Get-Content $summary | Select-Object -First 1), ($done | ConvertTo-Csv -NoTypeInformation | Select-Object -Skip 1 | ForEach-Object { $_ -replace '"', '' }))
+    foreach ($r in $done) {
+        if ($r.exit -eq '0') { $current = Join-Path $dir ('model-{0:D2}.json' -f [int]$r.gen) }
+        if ($r.p_exit -eq '0') { if ($pcurrent) { $pold += $pcurrent }; $pcurrent = Join-Path $dir ('player-model-{0:D2}.json' -f [int]$r.gen) }
+    }
+    "resume at generation ${Start}: hunter $current, player $pcurrent"
+}
+for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $elapsed = ((Get-Date) - $t0).TotalMinutes
     if ($Minutes -gt 0 -and $g -gt 0 -and $elapsed + $lastGen * 1.1 -gt $Minutes) { "time budget used ($([math]::Round($elapsed,1)) of $Minutes min): stopping before generation $g"; break }
     $tag = '{0:D2}' -f $g

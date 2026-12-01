@@ -73,6 +73,9 @@ public final class MoaCost {
     public boolean hardGate;
     /** Hunter advice by CatBoost + live correction (lastnative.learn.HuntAdvice, -Decho.advisor=catboost): when set it replaces p and factor and learns the live outcomes. ARF keeps learning underneath. */
     public volatile lastnative.learn.Advisor advice;
+    /** The adaptive random forest (MOA ARF), off by default: no training and no prediction, every learner prices by its action's success rate (and the
+     *  hunter by the CatBoost advice when attached). Kept in the code: -Dmoa.arf=true turns it back on and replays the journals into it. */
+    public static boolean ARF = Boolean.getBoolean("moa.arf");
     public double k = 20, influence = 1;
 
     private final List<String> actions;
@@ -218,7 +221,7 @@ public final class MoaCost {
 
     /** Uplift over the usual success here: exactly 1 = no change (no data, no influence, fallback), within .5 .. 1.5. */
     public synchronized double factor(String action, double[] x) {
-        if (advice != null && mode != Learning.OFF) return advice.factor(action, x);
+        if (advice != null && mode != Learning.OFF) return Math.max(.5, Math.min(1.5, advice.factor(action, x) * kindRatio(actions.indexOf(action))));
         int a = actions.indexOf(action);
         if (a < 0 || x.length != features || silent()) return 1;
         double w = weight(seen[a]);
@@ -229,6 +232,16 @@ public final class MoaCost {
         double usual = (b[1] + k * global) / (b[0] + k);
         double step = Math.min(1, Math.max(0, influence)) * w * (raw(a, x) - usual);
         return Math.max(.5, Math.min(1.5, 1 + step));
+    }
+
+    /** The action's own success rate over the overall rate, shrunk to 1 with few outcomes: the advice barely separates actions (its action AUC gain
+     *  was .003), so an action that keeps failing here (waits at 76%) is punished by its own record on top of the advice. */
+    private double kindRatio(int a) {
+        if (a < 0) return 1;
+        int all = Arrays.stream(seen).sum(), worked = Arrays.stream(good).sum();
+        if (all == 0) return 1;
+        double global = (worked + 1.0) / (all + 2.0);
+        return (good[a] + k * global) / (seen[a] + k) / global;
     }
 
     public synchronized int outcomes() { return Arrays.stream(seen).sum(); }
@@ -253,6 +266,7 @@ public final class MoaCost {
 
     private double raw(int a, double[] x) {
         if (seen[a] == 0) return .5;
+        if (!ARF) return (good[a] + 1.0) / (seen[a] + 2.0); // forest off: the action's own success rate
         double[] votes = forest.getVotesForInstance(instance(a, x));
         double no = votes.length > 0 ? votes[0] : 0, yes = votes.length > 1 ? votes[1] : 0;
         return no + yes > 0 ? yes / (no + yes) : good[a] / (double) seen[a];
@@ -309,6 +323,13 @@ public final class MoaCost {
         if (r.result() == Result.CENSORED) { censored[a]++; return; }
         if (r.result() != Result.SUCCESS && r.result() != Result.FAILURE) { other[a]++; return; }
         int y = r.result() == Result.SUCCESS ? 1 : 0;
+        if (!ARF || advice != null && mode != Learning.OFF) { // forest off, or the advice prices every action: the forest would learn for nothing (~0.75 ms a row, in the tick). The row stays in the journal, so turning it back on rebuilds the forest from it at load
+            seen[a]++; good[a] += y;
+            int[] b = buckets.computeIfAbsent(bucket(r.x()), key -> new int[2]);
+            b[0]++; b[1] += y;
+            modelRev++;
+            return;
+        }
         double model = shrunk(a, r.x(), seen[a] / (seen[a] + 20.0)), table = (good[a] + 1.0) / (seen[a] + 2.0);
         window.add(new double[] {(model - y) * (model - y), logLoss(model, y), (table - y) * (table - y), logLoss(table, y)});
         if (window.size() > WINDOW) window.poll();

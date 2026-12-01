@@ -332,7 +332,7 @@ public class EchoBehaviour {
         switch (sig) {
             case PLAYER_SEEN, PLAYER_LOST, PREDICTION, THREAT -> {
                 if (h.creature().seenAge() > SAY) for (Fact f : msg.facts()) if (f.kind().equals("player") && f.dim().equals(dim)) {
-                    h.creature().hint(f.at(), now); prey = f.subject(); contact = now; acted = true;
+                    h.creature().hint(f.at(), Math.min(f.seenTick(), now)); prey = f.subject(); contact = Math.max(contact, Math.min(f.seenTick(), now)); acted = true; // the sighting's own time, for the hint and the contact: a relayed old place is not news (it decays and lapses like one)
                 }
                 if (sig == Signal.THREAT && pl.at() != null && activity != Activity.HUNT) { avoid = pl.at(); avoidUntil = now + 600; acted = true; }
             }
@@ -351,8 +351,8 @@ public class EchoBehaviour {
     /** Where the player was last seen or told about, null before any. */
     public Vec threat() { return threat; }
     public boolean hurtWithin(long now, long window) { return now - hurt < window; }
-    /** A told sighting as heard(PLAYER_SEEN) takes it: optionally hints the brain, and the player becomes the prey. */
-    public void know(UUID player, boolean hint, Vec at, long now) { if (hint) h.creature().hint(at, now); prey = player; contact = now; }
+    /** A told sighting (seen = the tick it was made) as heard(PLAYER_SEEN) takes it: optionally hints the brain, and the player becomes the prey. */
+    public void know(UUID player, boolean hint, Vec at, long seen, long now) { if (hint) h.creature().hint(at, Math.min(seen, now)); prey = player; contact = now; }
     /** New raid: forgets the raider (prey, sightings, plan, orders); facts and kin memory stay. */
     public void forgetRaider() {
         prey = null; threat = null; avoid = null; objective = null; walking = null; steps = List.of(); side = null;
@@ -396,10 +396,13 @@ public class EchoBehaviour {
     private boolean strategize(Signal sig, String st) { if (sig == Signal.HUNT_CALL && st != null) strategy = st; return false; }
 
     /** Joins a hunt on this target: the place is the last known one, and the share of the hunt budget still applies. */
-    public boolean joinHunt(UUID target, Vec at, long now) {
+    public boolean joinHunt(UUID target, Vec at, long now) { return joinHunt(target, at, now, now); }
+
+    /** As above, with seen = the tick the place was observed (a relayed old place hints the brain as old, so its lead decays from then). */
+    public boolean joinHunt(UUID target, Vec at, long seen, long now) {
         if (h.creature() == null || h.peaceful()) return false;
         prey = target; contact = now; threat = at; rally = now + CONTACT;
-        h.creature().hint(at, now);
+        h.creature().hint(at, Math.min(seen, now));
         Vec home = h.home();
         h.pressure().zone(uid, home == null ? 0 : (flat(at, home) - h.radius()) / h.radius(), true); // a pack call licenses the joiner wherever the fight is
         approved = h.pressure().request(target, uid, now, false);
@@ -614,6 +617,8 @@ public class EchoBehaviour {
         walking = walk(Act.WANDER, pos, to, goal.equals(Explore.ROAM) || goal.equals(Explore.SCOUT) ? Mode.WALK : Mode.SNEAK, "echo: " + goal);
         if (walking != null) return walking;
         steps = List.of(); // no way there: choose again
+        Vec dig = Nav.digOut(h.world(), h.config(), pos, to);
+        if (dig != null) return new Intent(Act.BREAK_OBSTRUCTION, dig, List.of(), Mode.WALK, dig, List.of(), null, null, "echo: dig out");
         return still(Act.WAIT, pos, "echo: no path");
     }
 

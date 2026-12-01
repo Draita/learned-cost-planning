@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 
 /** P3.advisor: weight curve, fallback switch, and the MOA advisor against plain table baselines (prequential log loss). */
 class AdvisorBaselineTest {
+    /** These check the adaptive random forest, off by default (MoaCost.ARF): on for each test, back to the default after. */
+    @org.junit.jupiter.api.BeforeEach void arfOn() { MoaCost.ARF = true; }
+    @org.junit.jupiter.api.AfterEach void arfOff() { MoaCost.ARF = Boolean.getBoolean("moa.arf"); }
+
     static final List<String> ARMS = List.of("go", "stay");
 
     static double ll(double p, boolean y) { p = Math.min(1 - 1e-6, Math.max(1e-6, p)); return -Math.log(y ? p : 1 - p); }

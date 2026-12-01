@@ -507,6 +507,21 @@ final class Room implements WorldView {
         return y == by;
     }
 
+    /** A water cell costs this many dry ones: swimming moves at half the wish speed with no sprint (Phys), plus bobbing and bank hops, measured
+     *  1.4 against 4.3 blocks/s; the old +1.5 sent routes across lakes that took three times as long. */
+    static final double SWIM = 3;
+
+    /** No water at or under the feet along the line a..b: the straight cut and the path pull may only skip the search on dry land (the line test
+     *  walk() lets water through, so a straight swim across a lake never paid its cost). */
+    private boolean dry(Vec a, Vec b) {
+        double dx = b.x() - a.x(), dz = b.z() - a.z(); int n = (int) Math.ceil(Math.hypot(dx, dz) * 2);
+        for (int i = 0; i <= n; i++) {
+            double t = n == 0 ? 0 : i / (double) n; int x = (int) Math.floor(a.x() + dx * t), z = (int) Math.floor(a.z() + dz * t), y = (int) Math.floor(a.y() + (b.y() - a.y()) * t);
+            if (at(x, y, z) == WATER || at(x, y - 1, z) == WATER) return false;
+        }
+        return true;
+    }
+
     /** Waypoints (feet) from a to b: straight when walkable, else 3D A*. Empty = no way. */
     List<Vec> path(Vec a, Vec b) {
         b = clampIn(b);
@@ -515,7 +530,7 @@ final class Room implements WorldView {
         int sy = snap(a.bx(), a.bz(), a.by()), gy = snap(b.bx(), b.bz(), b.by()), gx = b.bx() - x0, gz = b.bz() - z0;
         if (sy == Integer.MIN_VALUE || gy == Integer.MIN_VALUE) return List.of();
         Vec goalAt = new Vec(b.x(), gy, b.z());
-        if (walk(new Vec(a.x(), sy, a.z()), sy, goalAt, gy)) return List.of(goalAt);
+        if (walk(new Vec(a.x(), sy, a.z()), sy, goalAt, gy) && dry(new Vec(a.x(), sy, a.z()), goalAt)) return List.of(goalAt);
         if (stamp == null) { stamp = new int[w * d * H]; par = new int[w * d * H]; gs = new float[w * d * H]; }
         gen++;
         int s = (sx * d + sz) * H + sy - Y0, goal = (gx * d + gz) * H + gy - Y0, expanded = 0;
@@ -548,8 +563,8 @@ final class Room implements WorldView {
                     if (ny == Integer.MIN_VALUE || diag && ny != cy) continue;
                     extra = (cy - ny) * .3;
                 }
-                if (at(bx, ny, bz) == WATER || here) extra += 1.5;
-                relaxTo(open, c, (nx * d + nz) * H + ny - Y0, cg + (diag ? 1.4142 : 1) + extra, nx, nz, gx, gz);
+                boolean wetStep = at(bx, ny, bz) == WATER || here;
+                relaxTo(open, c, (nx * d + nz) * H + ny - Y0, cg + (diag ? 1.4142 : 1) * (wetStep ? SWIM : 1) + extra, nx, nz, gx, gz);
             }
             if (here) { // swim: up (to the surface cell, from where a bank <= 1 up is a step) and down, 2 per cell
                 if (cy + 1 < Y0 + H && st(ax, cy + 1, az)) relaxTo(open, c, c + 1, cg + 2, cx, cz, gx, gz);
@@ -564,7 +579,7 @@ final class Room implements WorldView {
         List<Vec> pulled = new ArrayList<>();
         Vec cur = new Vec(a.x(), sy, a.z());
         for (int i = 0; i < out.size(); i++) {
-            if (i + 1 < out.size() && walk(cur, (int) cur.y(), out.get(i + 1), (int) out.get(i + 1).y())) continue;
+            if (i + 1 < out.size() && walk(cur, (int) cur.y(), out.get(i + 1), (int) out.get(i + 1).y()) && dry(cur, out.get(i + 1))) continue;
             pulled.add(out.get(i)); cur = out.get(i);
         }
         return pulled;

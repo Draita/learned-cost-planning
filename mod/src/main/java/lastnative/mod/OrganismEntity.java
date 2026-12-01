@@ -288,6 +288,18 @@ public class OrganismEntity extends PathfinderMob implements GeoEntity {
             && idx < intent.path().size() && intent.path().get(idx).mode().climb();
     }
 
+    private boolean shortOf(Intent in, Config c) {
+        Vec t = in.target();
+        if (t == null) return false;
+        double flat = Math.hypot(t.x() - getX(), t.z() - getZ());
+        return switch (in.act()) {
+            case INTERCEPT, FIND_CONCEALMENT -> in.path() != null && !in.path().isEmpty() && flat >= 1.2;
+            case HUNT_CLIMB -> flat >= 1.2;
+            case BREAK_OBSTRUCTION -> ov.wv.solid(t.bx(), t.by(), t.bz()) && getEyePosition().distanceTo(new Vec3(t.x(), t.y() + .5, t.z())) > c.reach + 1.5;
+            default -> false;
+        };
+    }
+
     private void motor(Config c, int actPhase) {
         List<Step> path = intent.path() == null ? List.of() : intent.path();
         Vec feet = Overseer.vec(position());
@@ -380,6 +392,9 @@ public class OrganismEntity extends PathfinderMob implements GeoEntity {
             else if (++stuckTicks > c.stuckTicksLimit) stuck = true;
         } else { stuckTicks = 0; lastProgress = position(); }
         if (kinBlock > KIN_STUCK && stuckTicks > 0) stuck = true; // penalty: kin in the way and no progress -> the planner replans and bans that spot
+        // walked to the end of its path (or given none) yet short of where the step needs it: a move or a climb not at its target (Nav gave a partial
+        // route), a break with the block out of reach. The step cannot finish; it fails like a stuck body (= Arena Echo.shortOf)
+        if (tgt == null && !hold && shortOf(intent, c)) stuck = true;
         // phases
         airTicks = onGround() ? 0 : airTicks + 1;
         if (landT > 0) landT--;

@@ -506,6 +506,56 @@ public final class HuntPlanner {
         return regait(f, out);
     }
 
+    /**
+     * Lower bound on the cost a plan still pays from a state before a goal of positive priority is done, for Goap.plan's A* order (null = none).
+     * Searched by cost alone, every cheap detour near the Echo was expanded before a move to a far lead, so the node cap ran out with no plan and
+     * the Echo stood still (planless) while the lead was 30+ blocks off. Only goals with a distance bound are covered (close-in, hunt, pursue);
+     * any other goal of positive priority, a hooked action list or a negative risk gives no bound. A move costs at least its distance at the
+     * fastest gait on offer (Actions.move, feint) to the nearest spot where the goal step can happen, a wait at least WAIT_FLOOR, a chase or an opener its fixed cost,
+     * a throw its cost; a goal no spot can reach is never searched for.
+     */
+    private java.util.function.ToDoubleFunction<State> bound(Frame f) { return bound(f.spots(), f.goals(), f.actions(), f.q()); }
+    private java.util.function.ToDoubleFunction<State> bound(List<Spot> spots, List<Goal<State>> goals, List<Action<State>> actions, Query q) {
+        if (q == null || ACTION_HOOK != null || tune.get("quietRisk") < 0 || tune.get("walkRisk") < 0) return null;
+        for (Goal<State> g : goals) if (g.priority() > 0 && !Set.of("hunt", "close-in", "pursue").contains(g.name())) return null;
+        boolean pursue = goals.stream().anyMatch(g -> g.priority() > 0 && g.name().equals("pursue")) && q.sit().prey() != null;
+        double chase = Double.POSITIVE_INFINITY, opener = Double.POSITIVE_INFINITY; boolean rock = false, run = false;
+        for (Action<State> a : actions) {
+            String k = Actions.kind(a.name());
+            if (k.equals("move/r") || k.equals("feint")) run = true;
+            if (k.equals("chase")) chase = .5; else if (k.equals("break") || k.equals("climb")) opener = 1; else if (k.equals("throw")) rock = true;
+            else if (!k.startsWith("move/") && !k.equals("feint") && !k.equals("wait") && !k.equals("attack") && !k.startsWith("signal")) return null; // an action this bound does not know
+        }
+        double vmax = Math.max(run ? config.speed(Mode.RUN) : 0, Math.max(config.speed(Mode.WALK), config.speed(Mode.SNEAK))), perBlock = 1.25 / vmax * .05, range = tune.get("strikeRange");
+        double fixed = Math.min(chase, opener), anyState = chase;
+        if (rock && q.eye() == null) return null;
+        Vec rockAt = rock ? q.eye().add(0, -1.62, 0) : null, prey = pursue ? q.sit().prey() : null;
+        List<Forecast> fcs = q.forecasts();
+        // blocks from each spot to the nearest spot where the goal step can happen (spots are fixed for the search): a wait on forecast j, a throw, the pursue goal
+        double[][] toWait = new double[fcs.size()][];
+        for (int j = 0; j < fcs.size(); j++) { Vec fp = fcs.get(j).pos(); toWait[j] = nearest(spots, sp -> sp.pos().dist(fp) <= range); }
+        double[] toRock = rockAt == null ? null : nearest(spots, sp -> sp.sight() && sp.pos().dist(rockAt) <= config.rockMaxRange);
+        double[] toPrey = prey == null ? null : nearest(spots, sp -> sp.pos().dist(prey) <= PURSUE_DIST);
+        return s -> {
+            if (s.struck() || s.near() >= 0) return 0;
+            int i = s.at();
+            double h = s.moved() == 0 ? fixed : anyState;
+            for (int j = 0; j < toWait.length; j++) if (s.tick() <= fcs.get(j).tick() + Actions.window(fcs.get(j))) h = Math.min(h, perBlock * toWait[j][i] + WAIT_FLOOR);
+            if (toRock != null) h = Math.min(h, perBlock * toRock[i] + 1);
+            if (toPrey != null) h = Math.min(h, perBlock * toPrey[i]);
+            return h;
+        };
+    }
+    /** For each spot, the distance to the nearest spot that passes ok (0 when it passes itself, infinity when none does). */
+    private static double[] nearest(List<Spot> spots, java.util.function.Predicate<Spot> ok) {
+        double[] d = new double[spots.size()];
+        Arrays.fill(d, Double.POSITIVE_INFINITY);
+        for (Spot t : spots) if (ok.test(t)) for (int i = 0; i < d.length; i++) d[i] = Math.min(d[i], spots.get(i).pos().dist(t.pos()));
+        return d;
+    }
+    /** Least cost of a wait (Actions.await). */
+    static final double WAIT_FLOOR = .1;
+
     /** Everything after the goals and actions are known: search, extend, keep or switch, explore, signal, count. A resumed frame skips the setup. */
     private Result decide(Frame f, long t0, Pending resume, long nowTick) {
         Query q = f.q(); Hunt hunt = f.hunt(); Sit sit = f.sit(); List<Spot> spots = f.spots(); List<Goal<State>> goals = f.goals();
@@ -519,7 +569,7 @@ public final class HuntPlanner {
         // one clock for the whole think (it started at entry: the setup counts), with a floor so a slow setup still leaves a search that finds a plan
         long planEnd = t0 + Math.max(NANOS, 0) < t0 ? Long.MAX_VALUE / 2 : Math.max(t0 + NANOS - NANOS / 16, now0 + NANOS / 4); // minus 1/16: the regait/signal/feature work after the last clock check
         if (DEEPEN) plan = deepPlan(f, resume, nowTick, stats, beam > 0 || keep != null ? planEnd - (long) (NANOS * RESERVE) : planEnd);
-        else plan = Goap.plan(start, goals, actions, State::chance, depth, NODES, Math.max(0, planEnd - (beam > 0 || keep != null ? (long) (NANOS * RESERVE) : 0) - System.nanoTime()), stats);
+        else plan = Goap.plan(start, goals, actions, State::chance, depth, NODES, Math.max(0, planEnd - (beam > 0 || keep != null ? (long) (NANOS * RESERVE) : 0) - System.nanoTime()), stats, bound(f));
         if (DEEPEN) plan = withSignal(f, plan);
         // extend the best plan and the best few alternatives with a higher-priority goal, each search from the state with its move tally reset
         if (plan != null && beam > 0) {
@@ -615,8 +665,9 @@ public final class HuntPlanner {
             double[] x = Arrays.copyOf(situation(lastHunt, lastQuery.sit(), here), FEATURES);
             Arrays.fill(x, SIDE, FEATURES, Double.NaN); // new slots: unknown unless filled below (feat 0 keeps them so)
             x[PACK] = xPack;
-            Mode gait = !part[0].equals("move") ? Mode.WALK : part[2].equals("q") ? Mode.SNEAK : part[2].equals("r") ? Mode.RUN : Mode.WALK;
-            x[SITUATION] = here.pos().dist(to.pos()) / config.speed(gait); // travel time, seconds
+            // travel time at walking pace for every gait: the gait is the action kind itself (move/q, move/w, move/r), so the three moves to one
+            // spot share one vector and the advice prices them with one model call (HuntAdvice caches by vector) instead of three
+            x[SITUATION] = here.pos().dist(to.pos()) / config.speed(Mode.WALK); // travel time at walking pace, seconds
             x[SITUATION + 1] = eye == null ? Double.NaN : route(lastSpots, eye).of(0, at); // exposure on the way
             x[SITUATION + 2] = eye == null ? Double.NaN : to.concealed() ? 1 : 0; // cover on arrival
             x[SITUATION + 3] = eye == null ? Double.NaN : lastHunt.secondsSinceSeen(); // evidence age
@@ -720,7 +771,7 @@ public final class HuntPlanner {
             State child = a.effect().apply(start);
             double c = Math.max(0, a.cost().applyAsDouble(start));
             Plan<State> sub;
-            if (f == null) sub = Goap.plan(child, goals, actions, State::chance, depth - 1, NODES, Math.max(0, end - System.nanoTime()) / (firsts.size() - i));
+            if (f == null) sub = Goap.plan(child, goals, actions, State::chance, depth - 1, NODES, Math.max(0, end - System.nanoTime()) / (firsts.size() - i), new Goap.Stats<>(), bound(spots, goals, actions, lastQuery));
             else {
                 Goap.Search<State> sr = new Goap.Search<>(child, goals, actions, State::chance, depth - 1, NODES, ex, false);
                 sr.run(Math.max(0, end - System.nanoTime()) / (firsts.size() - i));

@@ -168,6 +168,8 @@ public final class Actions {
         return new Action<>("wait/" + j,
             s -> !s.struck() && s.near() != j && s.tick() <= f.tick() + window(f) &&spots.get(s.at()).pos().dist(f.pos()) <= tune.get("strikeRange"),
             s -> new State(s.at(), Math.max(s.tick(), f.tick()), s.chance() * f.p(), j, s.hidden(), false, 0, s.frozen(), s.holding(), s.said()),
-            s -> Math.max(0, f.tick() - s.tick()) / 20.0 * .02 + .1);
+            // the time it stands: until the forecast's moment, then, unless the player comes (chance p), the rest of the window; a sighting long past costs
+            // its hold like a move costs its travel, instead of nothing
+            s -> (Math.max(0, f.tick() - s.tick()) + (1 - f.p()) * window(f)) / 20.0 * .02 + .1);
     }
 }

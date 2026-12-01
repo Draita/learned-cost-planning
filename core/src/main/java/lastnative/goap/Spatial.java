@@ -12,7 +12,8 @@ import java.util.*;
 public final class Spatial {
     private Spatial() {}
 
-    static final int MAX_SPOTS = 40, TOP = 3, ANGLES = 6, OPENINGS = 6;
+    /** 28 (was 40): every spot is up to three moves the advice must price each think, and pricing was most of the 8 ms planning budget. */
+    static final int MAX_SPOTS = 28, TOP = 3, ANGLES = 6, OPENINGS = 6;
 
     public static List<Spot> spots(WorldView w, Config c, HuntPlanner.Query q) { return spots(w, c, q, new Memory()); }
 
@@ -28,8 +29,9 @@ public final class Spatial {
         if (keep != null) add(cells, w, keep);
         List<Forecast> top = q.forecasts().stream().limit(TOP).toList();
         if (!top.isEmpty()) openings(w, fm, top.get(0)).forEach(o -> add(cells, w, o));
+        for (int a = 0; a < ANGLES; a++) add(cells, w, around(q.from(), 6, a)); // the near ring before the forecast rings: MAX_SPOTS never cuts the cover at hand
         for (double r : new double[] {3, 7}) for (int a = 0; a < ANGLES; a++) for (Forecast f : top) add(cells, w, around(f.pos(), r, a));
-        for (double r : new double[] {6, 14}) for (int a = 0; a < ANGLES; a++) add(cells, w, around(q.from(), r, a));
+        for (int a = 0; a < ANGLES; a++) add(cells, w, around(q.from(), 14, a));
         Vec prey = q.sit().prey();
         if ((q.sit().above() || q.sit().ambush() || q.sit().follow()) && prey != null) {
             // ground under a player who is high up, around the place they vanished into, or a ring out from a player out of reach

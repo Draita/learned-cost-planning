@@ -468,6 +468,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
             if (issued != null && issued.act() != Act.ATTACK) banned.add(issued.target());
             plan = null; planTick = now - (long) tune.get("replan");
         }
+        if (failed) issued = null; // a failed climb must not stay the climb in progress: the branch above would hold the stuck intent for good
         // seen on the player's screen while peeking: that watch spot is out, plan again
         if (watched && plan != null && plan.goal().name().equals("peek")) {
             for (var a : plan.steps()) if (a.name().startsWith("watch/")) banned.add(spots.get(Integer.parseInt(a.name().split("/")[1])).pos());
@@ -499,7 +500,9 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         if (moa != null) attempts(s);
         // look brain: aims every still intent, and watches when the hunt brain has nothing to do
         Vec gaze = Gaze.at(s, last, seenTick, heard, heardTick);
-        if (out == null && plan == null && issued == null) out = still(Act.OBSERVE_FROM_COVER, gaze, "goap: look");
+        Vec dig = out == null && plan == null && (issued == null || issued.act() == Act.BREAK_OBSTRUCTION) ? Nav.digOut(world, config, body, last == null ? null : last.pos()) : null;
+        if (dig != null) out = new Intent(Act.BREAK_OBSTRUCTION, dig, List.of(), Mode.WALK, dig, List.of(), null, null, "goap: dig out"); // boxed in: no plan can start from here
+        else if (out == null && plan == null && issued == null) out = still(Act.OBSERVE_FROM_COVER, gaze, "goap: look");
         else if (out == null && gaze != null && issued != null && issued.path().isEmpty() && (issued.lookAt() == null || issued.lookAt().dist(gaze) > 1.5))
             out = issued;
         if (out == null) return null;
@@ -774,7 +777,9 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                         mode, null, List.of(), null, null, "goap: move");
                 }
                 case "wait" -> {
-                    Forecast f = forecasts.get(Integer.parseInt(part[1]));
+                    int fi = Integer.parseInt(part[1]);
+                    if (fi >= forecasts.size()) return fail(); // its forecast is gone (an order ran out): the wait has nothing to wait for
+                    Forecast f = forecasts.get(fi);
                     if (s != null && flat(body, s.pos()) <= tune.get("strikeRange") + 2) { next(); continue; }
                     if (now > f.tick() + Actions.window(f)) return fail();
                     return intent != null ? null : (intent = still(Act.WAIT, f.pos(), "goap: wait"));

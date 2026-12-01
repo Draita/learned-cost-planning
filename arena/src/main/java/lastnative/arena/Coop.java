@@ -125,8 +125,8 @@ final class Coop {
             boolean alarm = on("alarm") && now < alarmUntil, feed = on("board") || on("target") || urg(now) > 1.3;
             if (alarm || feed) for (Echo e : mem) {
                 if (e == seer || e.seenAge(now) <= 40) continue;
-                if (alarm && e.hp01() > .3) { if (!e.hunting() || e.needs(bpos, now)) e.joinHunt(bprey, bpos, now); e.objective = new Explore.Objective("hunt", bpos, .9, alarmUntil); }
-                else if (feed && (c.coopRange <= 0 || seer == null || flat(seer.pos, e.pos) <= c.coopRange)) e.know(bprey, bpos, now);
+                if (alarm && e.hp01() > .3) { if (!e.hunting() || e.needs(bpos, now)) e.joinHunt(bprey, bpos, btick, now); e.objective = new Explore.Objective("hunt", bpos, .9, alarmUntil); }
+                else if (feed && (c.coopRange <= 0 || seer == null || flat(seer.pos, e.pos) <= c.coopRange)) e.know(bprey, bpos, btick, now); // btick: when the board's sighting was made, so the brain's lead decays from then
             }
         }
         // ---- leader ----
@@ -394,7 +394,7 @@ final class Coop {
             st(e).role = role; usedRoles.add(role);
         }
         // reserve swaps in: healthy resting Echoes join the hunt
-        if (on("reserve") && haveT) for (Echo e : mem) if (!e.hunting() && e.hp01() > .6 && H.size() < c.echoes) e.joinHunt(bprey, bpos, now);
+        if (on("reserve") && haveT) for (Echo e : mem) if (!e.hunting() && e.hp01() > .6 && H.size() < c.echoes) e.joinHunt(bprey, bpos, btick, now);
     }
 
     // ---------------------------------------------------------------- Echo hooks

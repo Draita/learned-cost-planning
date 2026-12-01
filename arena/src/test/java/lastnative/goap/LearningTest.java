@@ -16,6 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class LearningTest {
+    /** These check the adaptive random forest, off by default (MoaCost.ARF): on for each test, back to the default after. */
+    @org.junit.jupiter.api.BeforeEach void arfOn() { MoaCost.ARF = true; }
+    @org.junit.jupiter.api.AfterEach void arfOff() { MoaCost.ARF = Boolean.getBoolean("moa.arf"); }
+
     static final List<String> ARMS = List.of("go", "stay");
 
     static MoaCost.Attempt attempt(UUID actor, long id, String kind, double v) {
