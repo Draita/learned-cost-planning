@@ -30,6 +30,7 @@ param(
     [switch]$NoAdvantage,             # hunter labels are scored against the situation's baseline (trainer --advantage) unless this is set
     [double]$KillWeight = 3.0,        # extra sample weight for hunter rows in the window before a kill (trainer --kill-weight)
     [string]$InitModel,
+    [ValidateSet("CPU","GPU")][string]$TaskType = "CPU",   # CatBoost device for every fit (GPU ~6x faster, numerically different)
     [switch]$Player,                  # also train the Arena player's macro model (turns playerV2 on for the generation's worlds)
     [int]$League = 0,                 # with -Player: percent of worlds per generation that play a random older player model
     [string]$InitPlayerModel,
@@ -143,7 +144,7 @@ for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     # retrain on all generations so far; the winner plays the next one
     $gens = @($prior) + @(0..$g | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) })
     $out = Join-Path $dir "model-$tag.json"
-    $pyArgs = @($gens) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--folds', $HunterFolds)
+    $pyArgs = @($gens) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--folds', $HunterFolds) + @("--task-type", $TaskType)
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
     if (-not $NoAdvantage) { $pyArgs += '--advantage' }; $pyArgs += @('--kill-weight', $KillWeight)
     if ($current) { $pyArgs += @('--prev', $current) }
@@ -158,7 +159,7 @@ for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $pm = $null; $pcode = ''; $pused = ''
     if ($Player) {
         $pout = Join-Path $dir "player-model-$tag.json"
-        $ppy = @($gens) + @('--out', $pout, '--half-life', $HalfLife, '--threads', $Threads, '--schema', 'configs/schema/player_schema.json', '--journal', 'echo-player.csv', '--folds', $PlayerFolds, '--depth', 3, '--l2', 100, '--iterations', 200, '--learning-rate', .03)
+        $ppy = @($gens) + @('--out', $pout, '--half-life', $HalfLife, '--threads', $Threads, '--schema', 'configs/schema/player_schema.json', '--journal', 'echo-player.csv', '--folds', $PlayerFolds, '--depth', 3, '--l2', 100, '--iterations', 200, '--learning-rate', .03) + @("--task-type", $TaskType)
         if ($BalanceWorlds) { $ppy += '--balance-worlds' }
         if ($pcurrent) { $ppy += @('--prev', $pcurrent) }
         $q1 = Get-Date
@@ -184,7 +185,7 @@ for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
 if ($FinalRefit -and $g -gt 0) {
     $all = @($prior) + @(0..($g - 1) | ForEach-Object { Join-Path $dir ('gen-{0:D2}' -f $_) })
     $out = Join-Path $dir 'model-final-refit.json'
-    $pyArgs = @($all) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--refit')
+    $pyArgs = @($all) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--refit') + @("--task-type", $TaskType)
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
     if (-not $NoAdvantage) { $pyArgs += '--advantage' }; $pyArgs += @('--kill-weight', $KillWeight)
     if ($current) { $pyArgs += @('--prev', $current) }   # the refit must also beat the model in use (else a worse refit would ship)

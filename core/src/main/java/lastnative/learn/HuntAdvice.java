@@ -30,7 +30,7 @@ public final class HuntAdvice implements Advisor {
 
     static { Runtime.getRuntime().addShutdownHook(new Thread(HuntAdvice::flush)); }
 
-    public double gamma = .99, prior = 2, lo = .5, hi = 1.5;
+    public double gamma = .99, prior = 2, lo = lastnative.goap.MoaCost.LO, hi = lastnative.goap.MoaCost.HI;
     private final HuntModel model;
     private final List<String> actions;
     private final int width, d;

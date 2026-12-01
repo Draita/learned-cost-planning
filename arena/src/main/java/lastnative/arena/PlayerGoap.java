@@ -455,10 +455,10 @@ final class PlayerGoap {
 
     // ---------- perception ----------
     private void sense(long t) {
-        sense = p.senseNow();
-        for (Echo e : sense.near()) { Th h = known.computeIfAbsent(e, k -> new Th()); h.e = e; h.pos = e.pos; h.seen = t; h.vis = h.lastVis = sense.vis().contains(e); if (h.vis) h.hp = e.hp01(); }
+        sense = p.rp == null ? p.senseNow() : p.rp.sense(t);
+        for (Echo e : sense.near()) { Th h = known.computeIfAbsent(e, k -> new Th()); h.e = e; h.pos = p.rp == null ? e.pos : p.rp.posOf(e); h.seen = t; h.vis = h.lastVis = sense.vis().contains(e); if (h.vis) h.hp = e.hp01(); }
         // an Echo is only known dead when it fell in sight; an unseen one stays remembered where it was last seen
-        known.entrySet().removeIf(en -> en.getKey().hp <= 0 && en.getValue().lastVis && t - en.getValue().seen <= 5 || t - en.getValue().seen > 240);
+        known.entrySet().removeIf(en -> en.getKey().hp <= 0 && en.getValue().lastVis && t - en.getValue().seen <= 5 || t - en.getValue().seen > 240 || p.rp != null && p.rp.forgot(en.getKey(), t)); // realistic: unseen Echoes fade from memory
         active.clear();
         for (Th h : known.values()) { if (t - h.seen > 90) continue; if (h.seen != t) h.vis = false; active.add(h); }
         nd = 99;
@@ -704,11 +704,16 @@ final class PlayerGoap {
         }
         if (!v2 && c.pHitBack && nd < 4.5 && !(has(f, LO) && has(f, SU)) && !(shMode >= 0)) pick = ENGAGE; // hunters outrun a runner: in strike range, hit back
         if (!v2 && t < forceUntil && forced >= 0 && has(f, TS) && nd >= 4.5) pick = forced;
+        if (p.rp != null && !explored && p.rp.slip()) { // realistic: a human slip, a random applicable macro
+            var acts = v2 ? actions2(cs) : actions(cs); List<Integer> ok = new ArrayList<>();
+            for (int i = 0; i < acts.size(); i++) if (acts.get(i).pre().test(f) && !(!v2 && i == SHELTER && blocksLeft < 2)) ok.add(i);
+            if (!ok.isEmpty()) pick = ok.get(p.rp.rng.nextInt(ok.size()));
+        }
         if (pick != cur) { if (v2 && learning) { if (cur >= 0) switched(t, cur); pathLog.add(new long[] {t, pick}); } cur = pick; eatT = 0; evadeTo = null; routeTo = null; p.way.clear(); p.bowT = 0; }
         mixA[pick]++; p.mix[BUCKET[pick]]++;
         if (learning) { mDec.add(new Dec(t, pick, xa(pick))); br.mn[pick]++; br.mdec++; }
         if (v2 && learning && begin(t, pick, xa(pick), explored ? br.eps() / nOk : 1 - br.eps() + br.eps() / Math.max(1, nOk), explored)) alt(t, pick, f);
-        nextPlan = t + (has(f, TS) ? 10 : 20);
+        nextPlan = t + (has(f, TS) ? 10 : 20) + (p.rp == null ? 0 : p.rp.planJitter());
     }
 
     // ---------- per-macro attempts ----------
@@ -807,7 +812,7 @@ final class PlayerGoap {
         else if (shMode >= 0) hit = shelterTick(t);
         else {
             int f = facts();
-            if (t >= nextPlan || f != st || cur < 0) replan(t, f);
+            if (p.rp == null ? t >= nextPlan || f != st || cur < 0 : p.rp.decide(t, nextPlan, f != st, cur < 0)) replan(t, f);
             st = f;
             hit = exec(t);
         }
@@ -1088,7 +1093,7 @@ final class PlayerGoap {
         double d = Echo.flat(tgt.pos, p.pos), reach = c.playerReach;
         Vec to = new Vec(tgt.pos.x() - p.pos.x(), 0, tgt.pos.z() - p.pos.z()).norm(), perp = new Vec(-to.z(), 0, to.x());
         boolean charged = p.charge >= p.cd();
-        if (t >= mAt) { mAct = micro(tgt, d, to, kite, t); mAt = t + 5; }
+        if (t >= mAt) { mAct = micro(tgt, d, to, kite, t); mAt = t + 5 + (p.rp == null ? 0 : p.rp.microJitter()); }
         prevD = d;
         p.turn(to);
         double wk = c.playerWalk;
@@ -1106,7 +1111,7 @@ final class PlayerGoap {
 
     private int micro(Echo tgt, double d, Vec to, boolean kite, long t) {
         int n4 = 0, n8 = 0; for (Th h : active) { double e = Echo.flat(h.pos, p.pos); if (e < 4) n4++; if (e < 8) n8++; }
-        double reach = c.playerReach, windup = tgt.windup > 0 ? (double) tgt.windup / Math.max(1, a.eWindup()) : 0, ch = Math.min(1, p.charge / p.cd());
+        double reach = c.playerReach, windup = tgt.windup > 0 && (p.rp == null || p.rp.windupSeen(tgt, t)) ? (double) tgt.windup / Math.max(1, a.eWindup()) : 0, ch = Math.min(1, p.charge / p.cd());
         boolean charged = p.charge >= p.cd(), behind = a.room.solid(p.pos.bx() - (int) Math.signum(to.x() * 1.2), p.pos.by(), p.pos.bz() - (int) Math.signum(to.z() * 1.2));
         double[] pr = new double[7];
         pr[0] = d > reach - .3 ? .9 : .15;
@@ -1124,6 +1129,7 @@ final class PlayerGoap {
         if (use.micro != null && c.pMicro) { double[] xx = dbl(x); for (int i = 0; i < 7; i++) pr[i] *= use.micro.factor(MICRO.get(i), xx); }
         int pick = 0; for (int i = 1; i < 7; i++) if (pr[i] > pr[pick]) pick = i;
         if (learning && c.pMicro && br.rng.nextDouble() < br.eps()) { do pick = br.rng.nextInt(7); while (pick == 6 && !p.shieldOn); }
+        else if (p.rp != null && p.rp.microSlip()) { do pick = p.rp.rng.nextInt(7); while (pick == 6 && !p.shieldOn); } // realistic: a fumbled move
         mixU[pick]++;
         if (learning && c.pMicro) { uDec.add(new Dec(t, pick, x)); br.un[pick]++; }
         return pick;

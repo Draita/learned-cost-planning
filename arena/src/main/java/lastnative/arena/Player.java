@@ -44,6 +44,9 @@ final class Player {
     boolean absent;
     String tier = "config";
     PlayerGoap gp;
+    /** Human limits (RealisticPlayer), null = off. now = tick of the running tick(). */
+    final RealisticPlayer rp;
+    long now;
     /** Tools (ArenaConfig.tools): arrows left, flint-and-steel uses left, ender pearls left, ticks the bow has been drawn, ticks burning, tick of the last in-fire damage, pearl in flight. */
     int arrows, fires, pearls, bowT, burnT; long fireAt = -1000; boolean pearlFlying;
     /** Gear tier (player side only): sword damage, armor points, toughness, shield, golden apples, knockback resistance. */
@@ -67,6 +70,7 @@ final class Player {
         Gear g = gear(a.c, a.round);
         dmg0 = g == null ? a.c.playerDamage : g.dmg(); armor = g == null ? a.c.playerArmor : g.armor(); tough = g == null ? a.c.playerToughness : g.tough();
         shieldOn = g == null ? a.c.shield : g.shield(); apples = g == null ? 0 : g.apples(); kbRes = g == null ? 0 : g.kb(); tier = g == null ? "config" : g.name();
+        rp = RealisticPlayer.on(a.c) ? new RealisticPlayer(this) : null;
         if (a.c.player.equals("goap")) { // raider: spawns spawnDist from the target nest (round % territories) and loots it, as "smart"
             goal = a.room.nests[a.round % a.T]; round = a.round;
             Vec sp = null;
@@ -88,6 +92,7 @@ final class Player {
 
     private Echo nearestVisible() {
         Echo best = null; double bd = 1e9;
+        if (rp != null) { for (Echo e : rp.sense(now).vis()) if (e.pos.dist(pos) < bd) { bd = e.pos.dist(pos); best = e; } return best; }
         Vec eye = truth().eye(), lk = look();
         double cone = Math.cos(Math.toRadians(a.c.playerCone));
         for (Echo e : a.echoes) {
@@ -102,7 +107,7 @@ final class Player {
 
     /** One tick of the policy; returns the Echo hit by a swing this tick (or null). */
     Echo tick(long t) {
-        swung = false; moving = false; sprint = false; sneak = false; hitDamage = -1; wx = wz = 0; jumpReq = false; sweep.clear();
+        now = t; swung = false; moving = false; sprint = false; sneak = false; hitDamage = -1; wx = wz = 0; jumpReq = false; sweep.clear();
         charge = Math.min(99, charge + 1);
         Vec before = pos;
         Echo hit = null;
@@ -131,7 +136,7 @@ final class Player {
                     double d = e.pos.dist(pos);
                     double want = Math.toDegrees(Math.atan2(-(e.pos.x() - pos.x()), e.pos.z() - pos.z()));
                     double err = ((want - yaw) % 360 + 540) % 360 - 180;
-                    yaw += Math.max(-a.c.playerTurnMax, Math.min(a.c.playerTurnMax, err * a.c.playerTurnGain));
+                    yaw += Math.max(-turnMax(), Math.min(turnMax(), err * a.c.playerTurnGain));
                     if (d > 2.2) { sprint = d > 6 && food > 6; forward(sprint ? a.c.playerSprint : a.c.playerWalk); }
                     if (d <= a.c.playerReach && t % a.c.playerSwing == 0) { hit = swing(e, sprint); if (a.c.playerAim && Math.abs(((want - yaw) % 360 + 540) % 360 - 180) > Math.toDegrees(Math.atan((a.cfg.bodyWidth / 2 + a.c.playerAimSlack) / Math.max(.3, d)))) { hit = null; kb = 0; hitDamage = -1; sweep.clear(); } }
                 }
@@ -162,6 +167,10 @@ final class Player {
 
     /** One swing at e: cooldown-scaled damage, crit when falling, sword sweep. */
     Echo swing(Echo e, boolean sprinting) {
+        if (rp != null) { // the click comes a little late; a missed aim still swings (cooldown spent, swing sound)
+            if (!rp.clickReady(charge, cd())) return null;
+            if (!rp.aimHits(e)) { swung = true; charge = 0; exh += .1; return null; }
+        }
         double f = Math.min(1, (charge + .5) / (a.c.weapon.equals("axe") ? 20 : 12.5)), d = wdmg() * (.2 + .8 * f * f);
         if (!ph.ground && ph.vy < 0 && f > .9 && !sprinting && !ph.wet && !ph.ladder) d *= 1.5; // critical hit
         if (a.c.weapon.equals("sword") && f > .9 && ph.ground && !sprinting) for (Echo o : a.echoes) if (o != e && o.hp > 0 && o.pos.dist(e.pos) < 1.0 + 1e-9) sweep.add(o);
@@ -173,6 +182,7 @@ final class Player {
     record Sense(List<Echo> vis, List<Echo> near, double nearest, Vec dir) {}
 
     Sense senseNow() {
+        if (rp != null) return rp.sense(now);
         Vec lk = look(), eye = truth().eye();
         List<Echo> vis = new ArrayList<>(), near = new ArrayList<>();
         double nearest = 1e9, sx = 0, sz = 0; int n = 0;
@@ -288,8 +298,10 @@ final class Player {
 
     void turn(Vec to) {
         double want = Math.toDegrees(Math.atan2(-to.x(), to.z())), err = ((want - yaw) % 360 + 540) % 360 - 180;
-        yaw += Math.max(-a.c.playerTurnMax, Math.min(a.c.playerTurnMax, err * a.c.playerTurnGain));
+        yaw += Math.max(-turnMax(), Math.min(turnMax(), err * a.c.playerTurnGain));
     }
+
+    double turnMax() { return rp == null ? a.c.playerTurnMax : rp.turnCap(a.c.playerTurnMax); }
 
     /** Wish for this tick: terminal speed on the ground in blocks/tick (Phys accelerates towards it). */
     void move(Vec dir, double speed) { sneak = speed <= a.c.playerSneak * 1.5; wx = dir.x() * speed / 20; wz = dir.z() * speed / 20; }
@@ -313,7 +325,7 @@ final class Player {
         Vec d = new Vec(w.x() - pos.x(), 0, w.z() - pos.z()).norm();
         move(d, speed);
         if (w.y() > pos.y() + .5 && ph.ground) jumpReq = true;
-        if (d.len() > 1e-6) yaw = Math.toDegrees(Math.atan2(-d.x(), d.z()));
+        if (d.len() > 1e-6) { if (rp != null) turn(d); else yaw = Math.toDegrees(Math.atan2(-d.x(), d.z())); }
     }
 
     private void forward(double speed) { move(look(), speed); }

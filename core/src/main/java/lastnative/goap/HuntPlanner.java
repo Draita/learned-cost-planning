@@ -644,6 +644,7 @@ public final class HuntPlanner {
                 explored = true; propensity = tune.get("verbExplore") / verbs.size();
             }
         }
+        if (policy != null && hunt != null && plan != null && !plan.steps().isEmpty()) { plan = policed(plan, actions, start, q); if (!policy.shadow()) { explored = false; propensity = 1; } }
         alternatives = List.of();
         if (hunt != null && plan != null && !plan.steps().isEmpty() && moa != null) {
             String first = plan.steps().get(0).name();
@@ -672,6 +673,40 @@ public final class HuntPlanner {
         double[] features = hunt == null || plan == null || plan.steps().isEmpty() ? null
             : features(hunt, sit, spots.get(0), Actions.kind(plan.steps().get(0).name()));
         return new Result(spots, plan, features, explored, propensity, f.q().forecasts());
+    }
+
+    /** Set by the caller (null = off): picks the first action instead of the planner (see Policy). Per planner, so parallel worlds do not share one. */
+    public Policy policy;
+
+    /** Candidates for the policy: the moves to the K best-ranked spots (planner chance minus cost) with all their gaits, and the first action of every other kind whose preconditions hold. */
+    private Plan<State> policed(Plan<State> plan, List<Action<State>> actions, State start, Query q) {
+        Map<Integer, Double> score = new HashMap<>();
+        List<Action<State>> ok = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Action<State> a : actions) {
+            if (!a.pre().test(start) || a.name().equals("attack") && !q.mayStrike()) continue;
+            String kind = Actions.kind(a.name());
+            if (a.name().startsWith("move/")) {
+                score.merge(spotOf(a.name()), a.effect().apply(start).chance() - a.cost().applyAsDouble(start), Math::max);
+                ok.add(a);
+            } else if (HuntBrain.KINDS.contains(kind) && seen.add(kind)) ok.add(a);
+        }
+        List<Integer> top = score.entrySet().stream().sorted(Map.Entry.<Integer, Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).limit(Math.max(1, policy.topSpots())).map(Map.Entry::getKey).toList();
+        ok.removeIf(a -> a.name().startsWith("move/") && !top.contains(spotOf(a.name())));
+        if (ok.size() < 2) return plan;
+        String[] names = new String[ok.size()]; int[] kinds = new int[ok.size()]; double[][] xs = new double[ok.size()][];
+        for (int i = 0; i < names.length; i++) { names[i] = ok.get(i).name(); kinds[i] = HuntBrain.KINDS.indexOf(Actions.kind(names[i])); xs[i] = x(names[i]); }
+        if (policy.shadow()) {
+            String first = plan.steps().get(0).name(); int planned = -1;
+            for (int i = 0; i < names.length && planned < 0; i++) if (names[i].equals(first)) planned = i;
+            if (planned < 0 && !first.startsWith("move/")) { String fk = Actions.kind(first); for (int i = 0; i < names.length && planned < 0; i++) if (Actions.kind(names[i]).equals(fk)) planned = i; }
+            policy.observe(q.tick(), List.of(names), kinds, xs, planned);
+            return plan;
+        }
+        int pick = policy.choose(q.tick(), List.of(names), kinds, xs);
+        if (pick < 0 || pick >= ok.size()) return plan;
+        Action<State> a = ok.get(pick);
+        return new Plan<>(plan.goal(), List.of(a), a.effect().apply(start), a.cost().applyAsDouble(start), plan.utility());
     }
 
     /** The plan with a signal step in front. */

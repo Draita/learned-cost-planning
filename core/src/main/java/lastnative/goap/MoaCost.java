@@ -20,6 +20,9 @@ import java.util.concurrent.*;
  */
 public final class MoaCost {
     static final int MIN = 20, REPLAY = 5000, WINDOW = 200, SEEN = 20_000;
+    /** Clamp of the advised cost factor; -Decho.factorRange=lo,hi (default .5,1.5) for the architecture test. */
+    public static final double LO = range(0), HI = range(1);
+    private static double range(int i) { return Double.parseDouble(System.getProperty("echo.factorRange", ".5,1.5").split(",")[i].trim()); }
 
     /** TIMEOUT: the attempt was still open when the round or hunt ended unresolved (no hit, no death): a stalemate, not a trained label here (the offline trainer weighs it). */
     public enum Result { SUCCESS, FAILURE, RETREAT_CHOSEN, DIRECTOR_INTERRUPT, CANCELLED, CENSORED, TIMEOUT, ALT }
@@ -48,9 +51,29 @@ public final class MoaCost {
     });
     static { Runtime.getRuntime().addShutdownHook(new Thread(MoaCost::flush)); }
 
-    /** Waits until every queued journal write is on disk. */
+    /** Open appenders, writer thread only: one open per file, not per row (per-row open/close cost ~2 min at JVM exit). LRU-capped. */
+    private static final Map<Path, java.io.Writer> OPEN = new LinkedHashMap<>(16, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Path, java.io.Writer> e) {
+            if (size() <= 64) return false;
+            try { e.getValue().close(); } catch (IOException x) { warn("journal close failed", x); }
+            return true;
+        }
+    };
+    private static synchronized void write(Path f, String line) throws IOException {
+        Path k = f.toAbsolutePath().normalize();
+        java.io.Writer w = OPEN.get(k);
+        if (w == null) {
+            if (k.getParent() != null) Files.createDirectories(k.getParent());
+            OPEN.put(k, w = Files.newBufferedWriter(k, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND));
+        }
+        w.write(line); w.write('\n');
+    }
+    private static synchronized void close(Path f) throws IOException { java.io.Writer w = OPEN.remove(f.toAbsolutePath().normalize()); if (w != null) w.close(); }
+
+    private static synchronized void closeAll() { for (java.io.Writer w : OPEN.values()) try { w.close(); } catch (IOException x) { warn("journal close failed", x); } OPEN.clear(); }
+    /** Waits until every queued journal write is on disk; closes the open appenders so files can be moved or read after. */
     public static void flush() {
-        try { WRITER.submit(() -> {}).get(); }
+        try { WRITER.submit(MoaCost::closeAll).get(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         catch (ExecutionException e) { throw new IllegalStateException(e); }
     }
@@ -180,10 +203,9 @@ public final class MoaCost {
         Path file = log.resolveSibling(log.getFileName().toString().replaceFirst("[.]csv$", "") + "-alt.csv");
         WRITER.execute(() -> {
             try {
-                if (file.getParent() != null) Files.createDirectories(file.getParent());
                 if (altRows < 0) altRows = Files.isRegularFile(file) ? lines(file).size() : 0;
-                if (altRows >= ALT_ROWS) { Files.move(file, file.resolveSibling(file.getFileName() + ".1"), StandardCopyOption.REPLACE_EXISTING); altRows = 0; }
-                Files.writeString(file, r.json() + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                if (altRows >= ALT_ROWS) { close(file); Files.move(file, file.resolveSibling(file.getFileName() + ".1"), StandardCopyOption.REPLACE_EXISTING); altRows = 0; }
+                write(file, r.json());
                 altRows++;
             } catch (IOException e) { warn("alt journal write failed", e); }
         });
@@ -245,7 +267,7 @@ public final class MoaCost {
 
     /** Uplift over the usual success here: exactly 1 = no change (no data, no influence, fallback), within .5 .. 1.5. */
     public synchronized double factor(String action, double[] x) {
-        if (advice != null && mode != Learning.OFF) return Math.max(.5, Math.min(1.5, advice.factor(action, x) * kindRatio(actions.indexOf(action))));
+        if (advice != null && mode != Learning.OFF) return Math.max(LO, Math.min(HI, advice.factor(action, x) * kindRatio(actions.indexOf(action))));
         int a = actions.indexOf(action);
         if (a < 0 || x.length != features || silent()) return 1;
         double w = weight(seen[a]);
@@ -255,12 +277,12 @@ public final class MoaCost {
         int[] b = context.length == 0 ? new int[] {all, worked} : buckets.getOrDefault(bucket(x), new int[2]);
         double usual = (b[1] + k * global) / (b[0] + k);
         double step = Math.min(1, Math.max(0, influence)) * w * (raw(a, x) - usual);
-        return Math.max(.5, Math.min(1.5, 1 + step));
+        return Math.max(LO, Math.min(HI, 1 + step));
     }
 
     /** As factor(action, x), each pool action scored at its own vector (the advice only; without it the one-vector factor stands). */
     public synchronized double factor(String action, double[] x, List<Map.Entry<String, double[]>> pool) {
-        if (advice != null && mode != Learning.OFF) return Math.max(.5, Math.min(1.5, advice.factor(action, x, pool) * kindRatio(actions.indexOf(action))));
+        if (advice != null && mode != Learning.OFF) return Math.max(LO, Math.min(HI, advice.factor(action, x, pool) * kindRatio(actions.indexOf(action))));
         return factor(action, x);
     }
 
@@ -407,8 +429,7 @@ public final class MoaCost {
         if (log == null) return;
         WRITER.execute(() -> {
             try {
-                if (log.getParent() != null) Files.createDirectories(log.getParent());
-                Files.writeString(log, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                write(log, line);
             } catch (IOException e) {
                 warn("journal write failed", e); // a lost line only means this outcome is not replayed later
             }
@@ -483,6 +504,7 @@ public final class MoaCost {
 
     /** Closes the active journal as segment .1; the old .1 moves to the first free numbered slot, so no closed segment is ever overwritten. */
     private void rotate() throws IOException {
+        close(log);
         Path prev = previous();
         if (Files.isRegularFile(prev)) {
             int n = 2;

@@ -148,6 +148,7 @@ final class Echo extends EchoBehaviour {
         mem = new Memory();
         creature = new HuntBrain(o, c, a.room, null, mem, a.tune);
         creature.budget = a.planBudget; // = Mind:188
+        a.bindPolicy(this);
         if (a.real) creature.live(() -> a.liveView(creature.lastSeen()));
         if (a.real) {
             ph = new Phys(a.room, spawn, c.bodyWidth, c.entityHeight, c.stepHeight, c.jumpVelocity, c.gravity, c.airDrag);
@@ -520,6 +521,7 @@ final class Echo extends EchoBehaviour {
         if (a.real) { cur = null; idx = 0; kinBlock = hurtT = 0; bodyStuck = wasStuck = false; swim = null; wetFrom = null; lastAct = null; posture = Mode.WALK; pos = settled(pos); ph.tp(pos); }
         creature = new HuntBrain(o, a.cfg, a.room, null, mem, a.tune);
         creature.budget = a.planBudget;
+        a.bindPolicy(this);
         if (a.real) { creature.live(() -> a.liveView(creature.lastSeen())); creature.moa(a.hunter); }
         forgetRaider();
         last = null; hintPos = null; issued = null;

@@ -27,6 +27,8 @@ public final class ArenaConfig {
     /** fighter: turn gain and cap per tick (deg), facing cone half-angle for target choice; walk/sprint blocks/s. */
     public double playerTurnGain = .6, playerTurnMax = 40, playerCone = 70, playerWalk = 4.3, playerSprint = 5.6, playerSneak = 1.3;
     public boolean respawn = false;
+    /** Human limits on the player (RealisticPlayer, configs/arena/realistic_player.json); also -Darena.realisticPlayer=true. */
+    public boolean realisticPlayer = false;
     // ---- EchoConfig names (CraftGround overrides) ----
     public double aggression = .4;
     public boolean enabled = true;

@@ -36,6 +36,7 @@ public final class Arena {
             // -Darena.moaDir=<dir>: journal the learners like the mod does (Session), one folder per variant and seed, for the mod to seed a world from
             String dir = System.getProperty("arena.moaDir");
             Path j = dir == null || !c.brain.equals("real") ? null : Path.of(dir, c.variant + "-" + c.seed);
+            preload(j, c.seed);
             talk = Talk.model(j == null ? null : j.resolve("echo-moa-talk.csv"), mode);
             territoryMoa = new MoaCost(j == null ? null : j.resolve("echo-moa-territory.csv"), Territory.STRATEGIES, Territory.FEATURES, mode);
             hunter = c.brain.equals("real") ? HuntBrain.moaFor(j == null ? null : j.resolve("echo-moa-hunter.csv"), mode) : new MoaCost(null, List.of("attack", "move/q"), 4, mode);
@@ -48,6 +49,24 @@ public final class Arena {
             breakOff = c.brain.equals("real") ? new MoaCost(j == null ? null : j.resolve("echo-moa-breakoff.csv"), BreakOff.ARMS, BreakOff.FEATURES, mode) : null;
             player = c.player.equals("smart") && !c.learner.equals("none") ? new Learn(c.learner, Path.of(System.getProperty("arena.out", "build/arena"), "learn", c.variant + "-" + c.seed)) : null;
         }
+    }
+
+    /** -Darena.moaPreload=<dir>: a trained hunter = model + journals. The dir holds echo-* journals itself or one sub-folder per world (this world takes number seed mod count); they are copied into the world's journal folder before the learners load. */
+    static void preload(Path j, long seed) {
+        String src = System.getProperty("arena.moaPreload");
+        if (src == null || j == null) return;
+        try {
+            Path from = Path.of(src);
+            try (var s = java.nio.file.Files.list(from)) {
+                var worlds = s.filter(java.nio.file.Files::isDirectory).sorted().toList();
+                if (!worlds.isEmpty()) from = worlds.get((int) Math.floorMod(seed, (long) worlds.size()));
+            }
+            java.nio.file.Files.createDirectories(j);
+            try (var s = java.nio.file.Files.list(from)) {
+                for (Path p : s.filter(p -> p.getFileName().toString().startsWith("echo-") && !p.getFileName().toString().startsWith("echo-player")).toList())
+                    java.nio.file.Files.copy(p, j.resolve(p.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 
     final ArenaConfig c;
@@ -67,6 +86,10 @@ public final class Arena {
     final Population.Key key;
     final MoaCost hunter;
     final Learners learners;
+    /** MAPPO side of this world (-Darena.mappo), null = off: the planner's first-step choice stays with the hunter. */
+    final lastnative.arena.mappo.Mappo mappo;
+    /** Echo creation and every new round: the policy goes onto the fresh brain's planner. */
+    void bindPolicy(Echo e) { if (mappo != null && e.creature != null) e.creature.brain().policy = mappo.policy(() -> echoes.indexOf(e), () -> MappoGlue.obs(e), () -> MappoGlue.critic(this)); }
     final List<Echo> echoes = new ArrayList<>();
     /** Signal call counts summed over this run's brains (HuntBrain.calls). */
     java.util.Map<String, Long> calls() { var t = new java.util.TreeMap<String, Long>(); for (Echo e : echoes) if (e.creature != null) e.creature.calls.forEach((k, v) -> t.merge(k, v, Long::sum)); return t; }
@@ -122,6 +145,7 @@ public final class Arena {
         radius = new double[T]; Arrays.fill(radius, c.territory);
         lossEma = new double[T]; lossRound = new int[T]; kinDown = new long[T]; Arrays.fill(kinDown, Long.MIN_VALUE / 4); reqAt = new long[T]; Arrays.fill(reqAt, Long.MIN_VALUE / 4); got = new int[T][T];
         learners = shared != null ? shared : new Learners(c);
+        mappo = lastnative.arena.mappo.Mappo.of(c.variant, c.seed);
         hunter = learners.hunter;
         var ec = new EchoConfig();
         ec.aggression = c.aggression; ec.enabled = c.enabled;
@@ -407,7 +431,7 @@ public final class Arena {
             contactTaken = m.dealt;
         }
         for (Player p : players) if (p.dead && m.ttk < 0) {
-            m.ttk = now - roundStart; m.playerDeaths++; pressure.playerDown(p.uid, now); result(null, true, now); credit = 0; pending = 0;
+            m.ttk = now - roundStart; m.playerDeaths++; if (mappo != null) mappo.event(now, 1, 1); pressure.playerDown(p.uid, now); result(null, true, now); credit = 0; pending = 0;
             { var co = Coop.of(this); if (co != null) co.killed(now); }
             if (c.outside.equals("all") && Echo.flat(p.pos, room.nests[0]) > radius[0]) radius[0] = Math.min(100, radius[0] + 4); // expansion reward
         }
@@ -542,6 +566,7 @@ public final class Arena {
     private void rockHit(Echo e, Player p, long now) {
         double applied = p.hurt(cfg.rockDamage, now, e.pos);
         if (applied <= 0) return;
+        if (mappo != null) mappo.event(now, 0, applied);
         if (rec != null) rec.event("hit", p.id, now);
         if (real) {
             if (e.hp > 0) e.creature.landed(p.id);
@@ -558,7 +583,17 @@ public final class Arena {
         int idx = echoes.indexOf(e);
         m.strikes++;
         Vec to = new Vec(e.pos.x() - p.pos.x(), 0, e.pos.z() - p.pos.z()).norm();
-        if (to.dot(p.look()) < Math.cos(Math.toRadians(120))) m.backStrikes++;
+        boolean back = to.dot(p.look()) < Math.cos(Math.toRadians(120));
+        if (back) m.backStrikes++;
+        { // tactics metrics: a strike from the far side of an earlier one (> 120 deg, within 60 ticks), and a strike from behind while another Echo stands in the player's view
+            double ang = Math.atan2(to.z(), to.x());
+            for (double[] o : m.strikeLog) if ((long) o[1] != idx && now - (long) o[0] <= 60 && Math.abs(Math.atan2(Math.sin(ang - o[2]), Math.cos(ang - o[2]))) > Math.toRadians(120)) { m.oppSide++; break; }
+            m.strikeLog.add(new double[] {now, idx, ang});
+            if (back) for (Echo o : echoes) if (o != e && o.hp > 0 && Echo.flat(o.pos, p.pos) < 24) {
+                Vec u = new Vec(o.pos.x() - p.pos.x(), 0, o.pos.z() - p.pos.z()).norm();
+                if (u.dot(p.look()) > Math.cos(Math.toRadians(70)) && room.visualClear(p.truth().eye(), o.body().eye())) { m.backMateView++; break; }
+            }
+        }
         // angular spread of the pack within 6 blocks at this strike: 1 - mean resultant length
         double sx = 0, sz = 0; int n = 0;
         for (Echo o : echoes) if (o.hp > 0 && Echo.flat(o.pos, p.pos) < 6) { Vec u = new Vec(o.pos.x() - p.pos.x(), 0, o.pos.z() - p.pos.z()).norm(); sx += u.x(); sz += u.z(); n++; }
@@ -580,6 +615,7 @@ public final class Arena {
         if (e.helper) m.helperStrikes++;
         if (p.lastBlock) m.blocks++;
         if (applied > 0) {
+            if (mappo != null) mappo.event(now, 0, applied);
             p.knock(e.pos, .4);            credit = Math.min(16, credit + applied); settle();
             m.hits++; m.dealt += applied; m.dealtRaw += eDamage();
             if (now - lastSignal <= SIGNAL_WINDOW) m.hitsAfterSignal++;
@@ -593,6 +629,7 @@ public final class Arena {
 
     private void died(Echo e, long now) {
         e.died(); // a running run-or-fight choice failed (BreakOff)
+        if (mappo != null) { mappo.event(now, 2, 1); mappo.died(now, echoes.indexOf(e)); }
         e.hp = 0; m.deaths++; if (m.firstDeath < 0) m.firstDeath = now - roundStart; m.lastDeath = now - roundStart; lossRound[e.terr]++;
         if (m.firstLoss < 0) m.firstLoss = now;
         e.end(now);
@@ -675,9 +712,11 @@ public final class Arena {
     public void runRounds(int rounds, Consumer<Map<String, Object>> sink) {
         for (int r = 0; r < rounds; r++) {
             startRound(r);
+            if (mappo != null) mappo.roundStart(r);
             long end = clock + c.roundTicks;
             String out = "timeout";
             while (clock < end) { tick(++clock); String s = status(); if (s != null) { out = s; break; } }
+            if (mappo != null) mappo.roundEnd(clock, out.equals("dead"));
             // no verdict on the player (round timed out, or they looted / fled): every attempt still open is journaled TIMEOUT before newRound drops the brain
             // player died: the surviving Echoes' hits are scored (finish); any other ending journals the open attempts TIMEOUT
             if (real) for (Echo e : echoes) if (e.hp > 0 && e.creature != null) { if (out.equals("dead")) e.creature.finish(); else e.creature.timeout(); }
@@ -687,6 +726,7 @@ public final class Arena {
             if (learners.player != null && (r + 1) % c.retrainEvery == 0) learners.player.retrain();
             sink.accept(row);
         }
+        if (mappo != null) mappo.close();
     }
 
     private Map<String, Object> roundRow(int r, String out) {
@@ -739,6 +779,7 @@ public final class Arena {
         o.put("wall_ms", ArenaMetrics.round((System.nanoTime() - roundT0) / 1e6)); o.put("brain_ctl_ms", ArenaMetrics.round(m.brainCtlNs / 1e6)); o.put("brain_plans", m.brainPlans); o.put("brain_plan_ms", ArenaMetrics.round(m.brainPlanNs / 1e6));
         o.put("timed_out", m.brainTimedOut); o.put("over_8ms", m.brainOver); o.put("signals", java.util.Arrays.stream(m.signals).sum()); o.put("signals_a", m.signals[0]); o.put("signals_by_kind", java.util.Arrays.toString(m.signals)); o.put("signal_calls", calls()); o.put("hits_after_signal", m.hitsAfterSignal);
         o.put("contact_stall_sec", contactStall);
+        o.put("opp_side", m.oppSide); o.put("back_mate_view", m.backMateView); o.put("strike_spread_s", m.strikeSpread());
         if (c.tools) m.tools(o);
         return o;
     }

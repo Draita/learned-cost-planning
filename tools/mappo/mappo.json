@@ -1,0 +1,20 @@
+{
+  "_note": "Reward values proposed from build/brain-train/lcp15/gen-14 geared rounds: ~21 damage dealt (0..48), kill rate 0.36, 0.41 Echo deaths per round, 76 s mean round. Team-shared reward only; no proximity/flank/signal terms.",
+  "reward": { "damage": 0.05, "kill": 5.0, "echoDeath": -1.0, "timeCostPerSec": 0.004 },
+  "k": 3,
+  "hidden": 64,
+  "gamma": 0.97,
+  "lambda": 0.95,
+  "clip": 0.2,
+  "lr": 0.0003,
+  "epochs": 4,
+  "minibatch": 4096,
+  "entropy": 0.01,
+  "valueCoef": 0.5,
+  "gradClip": 0.5,
+  "entropyFloor": 0.3,
+  "klBc": 0.5,
+  "klDecay": 0.7,
+  "bc": { "epochs": 30, "lr": 0.001, "minibatch": 4096, "holdout": 0.1 },
+  "seed": 1
+}

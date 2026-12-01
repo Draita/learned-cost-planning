@@ -144,6 +144,37 @@ Over 192 rounds, neither final model clearly beats its gen-0 opponent. The final
 
 ![Spawn layouts](docs/figures/fig8_spawn_layouts.png)
 
+### 20 generations on hunt schema v6 (`lcp20v6`)
+
+Run `lcp20v6` uses hunt schema v6: features per action, alternatives journalled, an action-advantage label and a stronger player. It runs 20 generations from scratch: 8 seeds × 12 rounds per generation, 16 threads, plateau at 3 stale generations.
+
+- **The model now tells actions apart.** The action-ablation gain is .145-.229 per generation, against about .002 in `lcp15`. Held-out AUC stays flat at .73-.80.
+- **The gate passed every generation, but mostly because of data shift.** On each new generation's data, the previous model's log loss is about .61-.66 and the new model's about .47-.56. Passing the gate means "fits the newest data better", not "plays better".
+- **Kill rate per generation:** 72.4 % at gen 0, then flat between 45 and 61 %. In order: 72.4, 53.1, 52.6, 50.5, 55.2, 56.2, 55.2, 51.6, 45.8, 46.9, 55.7, 59.4, 45.3, 53.1, 60.9, 54.7, 59.9, 50.5, 52.1, 59.9. The player also learns, so this is a mixed signal.
+- **Player loot:** 22.4 % at gen 0, 38 % at gen 1, then 29-45 %.
+- **Speed:** from generation 19 on, journal rows are buffered per open file instead of opening the file per row, and CatBoost fits on the GPU. One generation went from about 19 min (play 427 s, train 653 s) to about 5 min (play 176 s, train 130 s).
+- **Inactive MAPPO code:** generations 17-19 compiled with the MAPPO baseline code present but switched off. Behaviour should be unchanged.
+
+**Strict frozen-player test (architecture).** The player keeps the final player model, with no online learning, no exploration and ε = 0. All arms play the same 192 rounds, and `-Decho.factorRange` sets how far the model may scale an action's cost. "Trained" means the final hunter model plus the last generation's journals. Ranges are 95 % bootstrap intervals.
+
+| Arm | Hunter | Cost-factor clamp | Player | Kill % | Escape % |
+|---|---|---|---|---:|---:|
+| S0 | gen 0 | .5-1.5 | final | 62.5 | 24.5 |
+| S1 | trained | off (1, 1) | final | 63.5 | 20.8 |
+| S2 | trained | .5-1.5 | final | 70.3 | 17.2 |
+| S3 | trained | .25-4 | final | 72.4 | 17.7 |
+| S4 | gen 0 | .5-1.5 | gen 0 | 64.1 | 21.4 |
+| S5 | trained | .5-1.5 | gen 0 | 67.2 | 22.9 |
+
+- **The model's influence helps a little, not significantly:** S2 − S1 is +6.8 kill points [−2.6, +15.6].
+- **Trained against untrained:** S2 − S0 is +7.8 [−1.6, +17.2].
+- **Widening the clamp adds little:** S3 − S2 is +2.1 [−6.8, +10.9]. The clamp is not the main bottleneck.
+- **Against the gen-0 player:** S5 − S4 is +3.1 [−6.8, +12.5].
+
+No difference reaches significance at 192 rounds. Telling a 5-point effect apart needs about 4× the rounds.
+
+An earlier, looser frozen test on `lcp15` kept the player's model fixed but left it learning online (ε .15). There, the final model plus journals beat the model alone by +10.4 kill points [+0.5, +19.8], and the journals alone did not help (−4.2). The hunter's gains therefore come from the model and the online journals together, not from either alone.
+
 ## Design notes
 
 - **Labels.** Hunter actions are labelled by their own outcome: the step worked or it failed. Player decisions are labelled by a short-horizon return against a per-world value estimate, because the raw round outcome mostly encodes who won the round. Trained on raw outcomes, the player model scores below a constant guess on held-out worlds (AUC .483).
@@ -162,9 +193,9 @@ Over 192 rounds, neither final model clearly beats its gen-0 opponent. The final
 ## Limitations
 
 - The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
-- The shipped brain is the `lcp15` final: hunter CatBoost `model-14` plus the online journals of the strongest generation-14 world.
+- The shipped brain is the `lcp20v6` final: hunter CatBoost `model-19` plus the online journals of a generation-19 world.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
-- The hunter model does not tell actions apart (action ablation gain about .001), so in a fixed-player A/B it does no better than the online learner alone.
+- The `lcp15` hunter model did not tell actions apart (action ablation gain about .001). The `lcp20v6` model does (.15-.23), but in a strict frozen-player A/B its gain (+6.8 kill points) is not yet significant at 192 rounds.
 - Climbing is rarely used: the player pillars only about 1.6 times a round, so there is little to learn from.
 - Echoes can spend long stretches near the player without landing a hit. Long holds remain where the scripted clan director orders an Echo to hold a spot.
 - About 12 ms of plan-time tail remains from setup.

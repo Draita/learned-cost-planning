@@ -28,6 +28,11 @@ final class ArenaMetrics {
     /** Territory regroup requests sent; seconds the player stood in the territory with no Echo within 8 blocks. */
     long regroupAsks, stallSec;
     double huntAfter;
+    /** Tactics metrics (Arena.strike): strikes {tick, echo index, bearing from the player}, strikes from the far side of an earlier one, strikes from behind with another Echo in the player's view. */
+    final List<double[]> strikeLog = new ArrayList<>();
+    long oppSide, backMateView;
+    /** Standard deviation of the strike times of the round, in seconds (-1 with fewer than 2 strikes). */
+    double strikeSpread() { int n = strikeLog.size(); if (n < 2) return -1; double mu = 0, v = 0; for (double[] s : strikeLog) mu += s[0]; mu /= n; for (double[] s : strikeLog) v += (s[0] - mu) * (s[0] - mu); return round(Math.sqrt(v / n) / 20); }
     long popStart;
     final java.util.Set<Integer> engaged = new java.util.TreeSet<>();
     double dealt, dealtRaw, taken, spreadSum;

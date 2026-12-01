@@ -74,10 +74,11 @@ def expand(inputs, journal=JOURNAL):
     return gens
 
 
+CACHE_VERSION = 1
 ALT_ROWS = [0]  # ALT rows seen (alternatives passed over; unlabelled)
 
 
-def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weight=0.3, stall_factor=0.1, stall_cap=600.0, stall_idx=None, kill_weight=3.0, kill_window=200):
+def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weight=0.3, stall_factor=0.1, stall_cap=600.0, stall_idx=None, kill_weight=3.0, kill_window=200, g0=0):
     """Returns X (rows x width, NaN = unknown), action index, y, generation, world key, row weight factor.
     long_horizon > 0: a FAILURE whose target was killed (journal event "!target", same run) within long_horizon ticks of the
     attempt's start also counts as a partial success: a copy labelled 1 with weight g = 0.5^(dt / long_half), the failure keeping
@@ -87,7 +88,7 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
     Kill weight: a row whose target was killed (journal death row "!target", same run) within kill_window ticks after the attempt started (the attempt led to
     the death or ran in the final window before it), whatever its result, weighs kill_weight times more."""
     xs, acts, ys, gen_of, worlds, mult = [], [], [], [], [], []
-    for g, files in enumerate(gens):
+    for g, files in enumerate(gens, g0):
         # pass 1: every file of the generation (rotated .csv.1 included), so a kill and its attempts may sit in different files
         kills, loaded = {}, []
         for f in files:
@@ -154,6 +155,55 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
                         mult.append(m)
     return (np.array(xs, dtype=np.float64).reshape(-1, width), np.array(acts, dtype=np.int64), np.array(ys, dtype=np.int64),
             np.array(gen_of, dtype=np.int64), np.array(worlds), np.array(mult, dtype=np.float64))
+
+
+def _load_one(args):
+    g, files, rest = args
+    ALT_ROWS[0] = 0
+    r = load_rows([files], *rest, g0=g)
+    return r, ALT_ROWS[0]
+
+
+def load_rows_cached(gens, width, actions, *rest, journal=JOURNAL, workers=4):
+    """load_rows, one generation at a time, each cached as train-cache-<journal>.npz in the generation's folder (key: every parameter + path/size/mtime of its
+    journals and alt files), so a later call parses only new or changed generations; uncached ones parse in parallel processes. Same arrays as load_rows."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    out, todo = [None] * len(gens), []
+    for g, files in enumerate(gens):
+        stats = [(str(f), f.stat().st_size, f.stat().st_mtime_ns) + ((lambda a: (a.stat().st_size, a.stat().st_mtime_ns))(f.with_name(f.name.replace('.csv', '-alt.csv', 1))) if f.with_name(f.name.replace('.csv', '-alt.csv', 1)).is_file() else ()) for f in files]
+        key = hashlib.sha1(repr((CACHE_VERSION, g, width, actions, rest, stats)).encode()).hexdigest()
+        path = Path(os.path.commonpath([str(f.parent) for f in files])) / f'train-cache-{journal}.npz'
+        if path.is_file():
+            try:
+                with np.load(path) as z:
+                    if str(z['key']) == key:
+                        out[g] = ((z['x'].astype(np.float64), z['a'], z['y'], z['g'], z['w'], z['m']), int(z['alt']))
+                        continue
+            except Exception:
+                pass
+        todo.append((g, files, path, key))
+    def store(item, res):
+        g, files, path, key = item
+        (x, a, y, gg, w, m), alt = res
+        out[g] = res
+        try:
+            tmp = path.with_name(path.name + '.tmp.npz')
+            np.savez(tmp, key=key, x=x.astype(np.float32) if np.array_equal(x.astype(np.float32).astype(np.float64), x, equal_nan=True) else x, a=a, y=y, g=gg, w=w, m=m, alt=alt)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    if len(todo) > 1 and workers > 1:
+        with ProcessPoolExecutor(min(workers, len(todo))) as ex:
+            for item, res in zip(todo, ex.map(_load_one, [(g, files, (width, actions) + tuple(rest)) for g, files, _, _ in todo])):
+                store(item, res)
+    else:
+        for item in todo:
+            store(item, _load_one((item[0], item[1], (width, actions) + tuple(rest))))
+    ALT_ROWS[0] = sum(o[1] for o in out)
+    parts = [o[0] for o in out]
+    return (np.concatenate([p[0] for p in parts]).reshape(-1, width), np.concatenate([p[1] for p in parts]), np.concatenate([p[2] for p in parts]),
+            np.concatenate([p[3] for p in parts]), np.concatenate([p[4] for p in parts]), np.concatenate([p[5] for p in parts]))
 
 
 def oof_baseline(X, x, acts, y, w, worlds, params, n_actions, seed, folds=4):
@@ -255,6 +305,8 @@ def main():
     ap.add_argument('--stall-factor', type=float, default=0.1, help='FAILURE/TIMEOUT weight x (1 + this * min(stall_seconds, cap) / 60): extra weight per minute since the pack last hurt the player')
     ap.add_argument('--stall-cap', type=float, default=600.0, help='stall seconds beyond which the stall multiplier stops growing')
     ap.add_argument('--ablation', action=argparse.BooleanOptionalAction, default=True, help='also fit with the action columns removed on the same folds/rows and report held_out_auc_no_action and action_auc_gain (diagnostic only: never affects the gate or the saved model; roughly doubles fit time)')
+    ap.add_argument('--no-cache', action='store_true', help='parse every journal again (default: per-generation cache train-cache-<journal>.npz next to the journals)')
+    ap.add_argument('--task-type', default='CPU', choices=['CPU', 'GPU'], help='CatBoost device. GPU measured ~6x faster for the hunter fits at equal held-out quality, but results differ numerically from CPU')
     ap.add_argument('--refit', action='store_true', help='export a model refit on all rows (no held-out) once the gate has passed')
     args = ap.parse_args()
     metrics_path = Path(args.metrics) if args.metrics else Path(args.out).with_suffix('.metrics.json')
@@ -271,7 +323,7 @@ def main():
     if not gens:
         print(f'no {args.journal} journals found', file=sys.stderr)
         raise SystemExit(4)
-    x, acts, y, gen, worlds, mult = load_rows(gens, len(names), actions, args.long_horizon, args.long_half,
+    x, acts, y, gen, worlds, mult = (load_rows if args.no_cache else lambda *a: load_rows_cached(*a, journal=args.journal, workers=min(8, max(1, args.threads if args.threads > 0 else 8))))(gens, len(names), actions, args.long_horizon, args.long_half,
                                                   args.timeout_weight, args.stall_factor, args.stall_cap, names.index('stall_seconds') if 'stall_seconds' in names else None, args.kill_weight, args.kill_window)
     print(f'{ALT_ROWS[0]} ALT rows loaded (unlabelled, not trained on)')
     print(f'long-horizon credit: {int(((y == 1) & (mult < 1)).sum())} failures partly credited by a later kill; mean row weight factor {float(mult.mean()) if len(mult) else 0:.3f}')
@@ -295,6 +347,8 @@ def main():
     X = design(x, acts, len(actions))
     params = dict(loss_function='Logloss', iterations=args.iterations, depth=args.depth, learning_rate=args.learning_rate,
                   l2_leaf_reg=args.l2, random_seed=args.seed, verbose=False, thread_count=args.threads)
+    if args.task_type == 'GPU':
+        params.update(task_type='GPU', devices='0')
     wt = w  # training weights: w, or with --advantage w x |y - baseline| (did the action beat what the situation gives anyway)
     if args.advantage:
         if len(set(y)) < 2:
