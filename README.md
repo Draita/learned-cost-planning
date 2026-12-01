@@ -64,7 +64,7 @@ The held-out gate is the main safeguard here. Kill percentage is noisy and the o
 
 ## Results
 
-### 15 generations from scratch (`lcp15`, latest)
+### 15 generations from scratch (`lcp15`)
 
 Run `lcp15` starts from nothing: no CatBoost model, no player model and empty journals. It trains 15 generations of 192 rounds each (2 variants × 8 seeds × 12 rounds) against the learning player, at a recency half-life of 3 generations. Generation 0 runs on the online learners alone. From generation 1 on, each generation plays with the models that passed the gate the generation before.
 
@@ -121,67 +121,6 @@ Run `lcp15` starts from nothing: no CatBoost model, no player model and empty jo
 ![Action-column ablation](docs/figures/fig10_action_ablation.png)
 <sub>Removing the action columns drops the player model's held-out AUC by about .15. The hunter model's barely moves (gain about .00-.01).</sub>
 
-### Verbs and escapes
-
-Run `verbs5` continued `verbs4` for 3 generations of 64, 128 and 192 rounds, against a player that learns per decision. New since the earlier runs: rock throws, block breaking, pillaring and feints as actions; terrain and escape-route features (perch height, water, open and covered escape directions, the predictor's exits); stall time and rock readiness as features; per-decision trials for the player; and the player can now escape with the loot instead of the round ending at the loot.
-
-| Generation | Rounds | Kill % | Deaths per kill | Hunter AUC | Player AUC | Player loot % | Player escape % |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 0 | 64 | 29.7 | 1.79 | .822 | .785 | 39.1 | 23.4 |
-| 1 | 128 | 20.3 | 2.00 | .805 | .773 | 36.7 | 21.9 |
-| 2 | 192 | 35.9 | .75 | .859 | .802 | 24.5 | 7.8 |
-
-Every generation passed the gate for both models (better held-out log loss than the previous model). Kill % is lower than in earlier runs because the player is far stronger; it is not a like-for-like comparison.
-
-**A/B with the player held fixed.** The `verbs4` hunter, the older `verbs3` hunter and no CatBoost model at all (online learner only) each played the same 256 rounds on unseen seeds against the same player. Kill % was 25.4, 28.5 and 30.1 (standard error about 2.8): no significant difference. The drop since the earlier runs comes from the player, mostly the armoured variant (kill % about 5-10 against it, about 50 without armour).
-
-**Action ablation.** The trainer also fits each model without the action columns. For the player the AUC drops from about .78 to .64, so it has learned which decision helps in which situation. For the hunter it does not drop at all (gain about .001): the hunter model rates how promising a situation is, not which action to take there. Its AUC of about .8 is real but does not help the planner choose. This is the main open problem.
-
-The sections below are earlier runs, kept for reference.
-
-### Hunter learning curve
-
-Run `loop30` played 2 generations of 192 rounds each. Kill percentage went from 39.1 to 43.8, and deaths per kill from .99 to .82.
-
-
-### Held-out gate
-
-Both `loop30` generations passed. Log loss on held-out worlds (lower is better):
-
-| Generation | Model | Constant baseline | Previous model | AUC |
-|---|---:|---:|---:|---:|
-| 0 | **.4769** | .5118 | n/a | .688 |
-| 1 | **.5002** | .5347 | .5064 | .687 |
-
-The AUC of about .69 is modest. The model separates good from bad action choices better than a constant guess, and that is roughly all it claims.
-
-
-### Player model
-
-The simulated player learns with the same machinery. Each decision is labelled by whether its short-horizon return (discount .8 per 20-tick decision) beats a per-world value estimate of the round so far, centred per round. A longer horizon mostly measured the round's fate: at a discount of .985, 91 % of the return's variance lay between rounds and none of it was predictable from the state. The player gate scores the model out of fold on every world of the latest generation (5 world folds), with a small, strongly regularised CatBoost (depth 3, l2 100).
-
-| Generation | Held-out log loss | Constant baseline | AUC |
-|---|---:|---:|---:|
-| 0 | **.674** | .696 | .59 |
-| 1 | .712 | .694 | .55 |
-| 2 | **.682** | .685 | .56 |
-
-Run `player-fix-1` (3 generations of 64, 128 and 192 rounds). The model beats the constant baseline in generations 0 and 2. Generation 1, the first played under a learned player model, misses by .018: it ranks decisions (AUC .55) but its calibration loses to a constant guess.
-
-### Hunter against a learning player
-
-| Generation | Kill % | Echo deaths per round | Deaths per kill |
-|---|---:|---:|---:|
-| 0 | **41.4** | .34 | .81 |
-| 1 | 39.8 | .23 | .59 |
-| 2 | 37.0 | **.17** | **.45** |
-
-The `loop30` hunter stays the shipped model: the `gen3` candidates beat the constant baseline but not `loop30`. The falling kill rate needs a careful reading. The first 8 rounds of each world hold at about 41-42 % kills. Later rounds fall because the player learns within the world, and the Echoes trade kills for survival, so deaths per kill drop by almost half. While both sides adapt, the kill rate alone is a mixed signal.
-
-### Plan timing
-
-The whole think step counts against the 8 ms clock, and CatBoost scores all actions in one pass. In earlier runs 77-89 % of plans finished inside the target. Since the terrain and escape-route features were added, a decision averages about 19 ms in training (16 Arena threads sharing the CPU) and 57 % run past 8 ms, so the setup work needs trimming again.
-
 ### Spawn layouts
 
 ![Spawn layouts](docs/figures/fig8_spawn_layouts.png)
@@ -204,7 +143,7 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 ## Limitations
 
 - The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
-- The shipped brain is the `verbs5` final model. `lcp15` (final hunter `model-14`, player `player-model-12`) has not been released into the mod yet.
+- The shipped brain is the `lcp15` final: hunter CatBoost `model-14` plus the online journals of the strongest generation-14 world.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The hunter model does not tell actions apart (action ablation gain about .001), so in a fixed-player A/B it does no better than the online learner alone.
 - Climbing is rarely used: the player pillars only about 1.6 times a round, so there is little to learn from.

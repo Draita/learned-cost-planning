@@ -24,7 +24,7 @@ if ($Train) {
 }
 
 if ($BrainDir) {
-    $src = Get-ChildItem $BrainDir -Recurse -Filter 'echo-moa-hunter.csv' | Where-Object { $_.FullName -notmatch '\\(arena|showcase)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1   # a world journal of the latest generation, not the 3-round showcase brain
+    $src = Get-ChildItem $BrainDir -Recurse -Filter 'echo-moa-hunter.csv' | Where-Object { $_.FullName -notmatch '\\(arena|showcase[^\\]*)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1   # a world journal of the latest generation, not the 3-round showcase brain
     if (-not $src) { throw "No echo-moa-hunter.csv under $BrainDir" }
     New-Item -ItemType Directory -Force $res | Out-Null
     Get-ChildItem $res -Filter 'echo-*' | Where-Object Name -ne 'echo-hunt-catboost.json' | Remove-Item   # no stale journal (.1) from an older brain
