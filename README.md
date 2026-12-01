@@ -68,6 +68,8 @@ The held-out gate is the main safeguard here. Kill percentage is noisy and the o
 
 Run `lcp15` starts from nothing: no CatBoost model, no player model and empty journals. It trains 15 generations of 192 rounds each (2 variants × 8 seeds × 12 rounds) against the learning player, at a recency half-life of 3 generations. Generation 0 runs on the online learners alone. From generation 1 on, each generation plays with the models that passed the gate the generation before.
 
+**Live replays:** every generation's showcase rounds on the same three seeds, playable in the browser: [replay index](https://raw.githack.com/Draita/learned-cost-planning/main/docs/replays/index.html) ([table on GitHub](docs/replays/README.md)).
+
 | Gen | Kill % | Loot % | Escape % | Hunter AUC | Hunter gate | Player AUC | Player gate | Hunter action gain | Player action gain |
 |---:|---:|---:|---:|---:|---|---:|---|---:|---:|
 | 0 | 23.4 | 52.1 | 33.3 | .790 | pass | .731 | pass | -.004 | .142 |
@@ -119,9 +121,9 @@ Run `lcp15` starts from nothing: no CatBoost model, no player model and empty jo
 ![Action-column ablation](docs/figures/fig10_action_ablation.png)
 <sub>Removing the action columns drops the player model's held-out AUC by about .15. The hunter model's barely moves (gain about .00-.01).</sub>
 
-### Verbs, escapes and hunt schema v5
+### Verbs and escapes
 
-Run `verbs5` continued `verbs4` for 3 generations of 64, 128 and 192 rounds, against a player that learns per decision (player schema v3). New since the earlier runs: rock throws, block breaking, pillaring and feints as actions; terrain and escape-route features (perch height, water, open and covered escape directions, the predictor's exits); stall time and rock readiness as features; per-decision trials for the player; and the player can now escape with the loot instead of the round ending at the loot.
+Run `verbs5` continued `verbs4` for 3 generations of 64, 128 and 192 rounds, against a player that learns per decision. New since the earlier runs: rock throws, block breaking, pillaring and feints as actions; terrain and escape-route features (perch height, water, open and covered escape directions, the predictor's exits); stall time and rock readiness as features; per-decision trials for the player; and the player can now escape with the loot instead of the round ending at the loot.
 
 | Generation | Rounds | Kill % | Deaths per kill | Hunter AUC | Player AUC | Player loot % | Player escape % |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -166,18 +168,6 @@ The simulated player learns with the same machinery. Each decision is labelled b
 
 Run `player-fix-1` (3 generations of 64, 128 and 192 rounds). The model beats the constant baseline in generations 0 and 2. Generation 1, the first played under a learned player model, misses by .018: it ranks decisions (AUC .55) but its calibration loses to a constant guess.
 
-### Hunt schema v2
-
-Run `test3-v2` trained the hunter from scratch on hunt schema v2 over 3 generations of 64, 128 and 192 rounds. In schema v2 the hand-set packmate bonuses, the crowding penalty, the side-death charge factor and the death-count ambush and avoid goals are gone. Side deaths, allies at hand and intrusion are learner features instead.
-
-| Generation | Rounds | Kill % | Deaths per kill | Held-out log loss | Constant baseline | Previous model | AUC | Gate |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 0 | 64 | 45.3 | 1.03 | **.5637** | .6177 | n/a | .721 | pass |
-| 1 | 128 | 57.0 | .58 | **.5784** | .6444 | .6036 | .724 | pass, beats previous |
-| 2 | 192 | 53.1 | .84 | **.5275** | .6369 | .5613 | .764 | pass, beats previous |
-
-The older `loop30` hunter reached an AUC of about .69 and a kill rate of about 40-44 %. The schema v2 hunter scores higher on both, but the signal is early: 3 generations, each short, and a hunter that is still improving. Kill percentage between the two runs is also not a like-for-like comparison, since the player model differs.
-
 ### Hunter against a learning player
 
 | Generation | Kill % | Echo deaths per round | Deaths per kill |
@@ -214,12 +204,11 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 ## Limitations
 
 - The Arena is a simplified voxel simulation, not Minecraft. Results there say little about how the Echoes do against real players in Minecraft.
-- The shipped brain is the `verbs5` final model (hunt schema v5). `lcp15` (final hunter `model-14`, player `player-model-12`) has not been released into the mod yet.
+- The shipped brain is the `verbs5` final model. `lcp15` (final hunter `model-14`, player `player-model-12`) has not been released into the mod yet.
 - The kill rate is a mixed signal while the player also learns, so a flat or falling kill rate is not automatically a failure, and a rise is not automatically a win.
 - The hunter model does not tell actions apart (action ablation gain about .001), so in a fixed-player A/B it does no better than the online learner alone.
 - Climbing is rarely used: the player pillars only about 1.6 times a round, so there is little to learn from.
 - Echoes can spend long stretches near the player without landing a hit. Long holds remain where the scripted clan director orders an Echo to hold a spot.
-- The schema v2 hunter results rest on 3 short generations. They are an early signal, not a settled gain over `loop30`.
 - About 12 ms of plan-time tail remains from setup.
 - `SiegeTest.deterministicAndSealed` fails and `HuntBrainTest.exploreTargetIsHeldAcrossReplans` is flaky under load.
 - Pack talk is learned, coordinated roles are not. The Arena's scripted Coop and Siege modes (fixed roles, a fixed trust threshold for answering help) are switched off.
@@ -233,7 +222,6 @@ The whole think step counts against the 8 ms clock, and CatBoost scores all acti
 - [ ] Remove the setup-time tail in planning.
 - [ ] Loss weighting for kills.
 - [ ] Player model stability across hunter generations.
-- [ ] Longer `test3-v2`-style runs to confirm the schema v2 hunter against `loop30`.
 
 ## Running it
 
@@ -268,7 +256,7 @@ Every experiment is a config file plus one command, results go to `build/`, and 
 
 ## License
 
-MIT, see `LICENSE`. The source here contains no MOA code: Gradle downloads it at build time. The built mod jar does bundle MOA (GPL-3.0), so anyone who distributes that jar does so under GPL-3.0 terms.
+Source First License 1.1 (the license FUTO uses for Grayjay), see `LICENSE`: free for non-commercial use, study and modification; no commercial use. The source here contains no MOA code: Gradle downloads it at build time. The built mod jar does bundle MOA (GPL-3.0), so anyone who distributes that jar does so under GPL-3.0 terms.
 
 Dependencies:
 

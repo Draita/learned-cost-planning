@@ -35,5 +35,5 @@ Varying but weak:
 
 - HuntPlanner.x(name) already builds one vector per action (HuntPlanner.java:659), and HuntModel.rawAll scores all 17 actions per vector.
 - HuntAdvice.factor (HuntAdvice.java:107-114) averages all 17 actions at the same x. That breaks once x differs per action: it must average each action's score at its own vector (the lastX map, HuntPlanner.java:653).
-- Schema: append names, bump HuntSchema.VERSION 5 to 6, extend FEATURES (HuntPlanner.java:834-837), and fill them in x(). Old journals pad NaN; the trainer needs no structural change.
+- Schema: append names to FEATURES (HuntPlanner.java:834-837) and fill them in x(). The trainer needs no structural change.
 - Also journal the non-executed alternatives' vectors. Otherwise per-action features still only see the executed action.
