@@ -68,6 +68,8 @@ public final class Arena {
     final MoaCost hunter;
     final Learners learners;
     final List<Echo> echoes = new ArrayList<>();
+    /** Signal call counts summed over this run's brains (HuntBrain.calls). */
+    java.util.Map<String, Long> calls() { var t = new java.util.TreeMap<String, Long>(); for (Echo e : echoes) if (e.creature != null) e.creature.calls.forEach((k, v) -> t.merge(k, v, Long::sum)); return t; }
     /** Vanilla-like tools (arrows, pearls, fire, lava, doors); null unless ArenaConfig.tools. */
     final Tools tools;
     final List<Player> players = new ArrayList<>();
@@ -96,7 +98,14 @@ public final class Arena {
     /** A hit counts as "after a signal" when any Echo signalled within this many ticks before it. */
     static final long SIGNAL_WINDOW = 100;
     private long lastSignal = Long.MIN_VALUE / 4;
-    void signalled(int which, long now) { if (which == 0) m.signalsA++; else m.signalsB++; lastSignal = now; }
+    void signalled(int which, long now) { m.signals[which]++; lastSignal = now; }
+    /** Calls the Echoes made, {tick, x, z}, newest last: what the player can hear (PlayerGoap reads them within earshot). */
+    final java.util.ArrayDeque<double[]> calls = new java.util.ArrayDeque<>();
+    void signalled(int which, long now, lastnative.core.Api.Vec at) {
+        signalled(which, now);
+        calls.add(new double[] {now, at.x(), at.z()});
+        while (calls.size() > 64 || !calls.isEmpty() && now - calls.peekFirst()[0] > 600) calls.pollFirst();
+    }
 
     public Arena(ArenaConfig c, Learners shared) {
         this.c = c;
@@ -338,7 +347,7 @@ public final class Arena {
         long t0 = System.nanoTime();
         List<PlayerTruth> truths = players.stream().filter(p -> !p.dead && !p.escaped).map(Player::truth).toList();
         List<Sound> sounds = new ArrayList<>();
-        for (Player p : players) if (p.moving) sounds.add(new Sound(now, SoundType.STEP, p.pos, now, p.sprint ? .55 : .25, null, 4, p.id));
+        for (Player p : players) if (p.moving && !p.sneak) sounds.add(new Sound(now, SoundType.STEP, p.pos, now, p.sprint ? .55 : .25, null, 4, p.id));
         for (Player p : players) if (p.swung) sounds.add(new Sound(now, SoundType.COMBAT, p.pos, now, .6, null, 8, p.id));
         for (Echo e : echoes) {
             if (e.hp <= 0) continue;
@@ -728,7 +737,7 @@ public final class Arena {
         o.put("alliances", edges);
         o.put("echo_fall_deaths", m.fallDeaths); o.put("echo_kill_deaths", m.deaths - m.fallDeaths);
         o.put("wall_ms", ArenaMetrics.round((System.nanoTime() - roundT0) / 1e6)); o.put("brain_ctl_ms", ArenaMetrics.round(m.brainCtlNs / 1e6)); o.put("brain_plans", m.brainPlans); o.put("brain_plan_ms", ArenaMetrics.round(m.brainPlanNs / 1e6));
-        o.put("timed_out", m.brainTimedOut); o.put("over_8ms", m.brainOver); o.put("signals", m.signalsA + m.signalsB); o.put("signals_a", m.signalsA); o.put("hits_after_signal", m.hitsAfterSignal);
+        o.put("timed_out", m.brainTimedOut); o.put("over_8ms", m.brainOver); o.put("signals", java.util.Arrays.stream(m.signals).sum()); o.put("signals_a", m.signals[0]); o.put("signals_by_kind", java.util.Arrays.toString(m.signals)); o.put("signal_calls", calls()); o.put("hits_after_signal", m.hitsAfterSignal);
         o.put("contact_stall_sec", contactStall);
         if (c.tools) m.tools(o);
         return o;

@@ -47,7 +47,7 @@ final class Echo extends EchoBehaviour {
         public double health() { return e.hp01(); }
         public void heal(double hp) { e.hp = Math.min(a.eHealth(), e.hp + hp); }
         public void cry() { }
-        public void signal(int which, long now) { a.signalled(which, now); }
+        public void signal(int which, long now) { a.signalled(which, now, e.pos); }
         public Pressure pressure() { return a.pressure; }
         public Comms comms() { return a.comms; }
         public Talk talk() { return a.talk; }

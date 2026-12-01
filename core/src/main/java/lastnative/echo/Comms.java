@@ -164,13 +164,16 @@ public final class Comms {
     }
 
     /** A call: a sound everyone within reach hears. No cooldown or novelty (it is not a message the sender's talk budget pays for), same books as send. */
-    public Sent call(Msg m, Listener from, Collection<Listener> around, double reach, long now) {
+    public Sent call(Msg m, Listener from, Collection<Listener> around, double reach, long now) { return call(m, from, around, reach, now, null); }
+
+    /** Same, heard only by the listeners in only (null = everyone within reach). */
+    public Sent call(Msg m, Listener from, Collection<Listener> around, double reach, long now, Collection<UUID> only) {
         sent++; stat(m.signal(), 0);
         if (mode == Mode.SILENT) return new Sent(Status.SILENCED, List.of());
         Msg out = new Msg(m.id(), m.from(), null, m.type(), m.facts(), null, 0, now + m.signal().ttl, m.signal(), m.payload(), m.scope(), from.territory(), null);
         List<UUID> to = new ArrayList<>();
         for (Listener l : around) {
-            if (l.id().equals(from.id()) || !l.dim().equals(from.dim()) || l.pos().dist(from.pos()) > reach) continue;
+            if (l.id().equals(from.id()) || !l.dim().equals(from.dim()) || l.pos().dist(from.pos()) > reach || only != null && !only.contains(l.id())) continue;
             enqueue(out, l.id());
             to.add(l.id());
         }

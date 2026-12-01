@@ -34,7 +34,7 @@ class PlayerGoapV2Test {
 
     @Test void shelterActionsNeedTheirRealPreconditions() {
         int base = L | TS | SU; // surrounded: only shelter / run / cover can reach SURVIVE
-        double[] cs = costs(); cs[RUN] = cs[COVER] = cs[BREAK] = cs[ENGAGE] = 1000;
+        double[] cs = pad(costs()); cs[RUN] = cs[COVER] = cs[BREAK] = cs[ENGAGE] = cs[SNEAK2] = 1000;
         assertEquals("barricade", first(base | BL2, cs));
         cs[PIL2] = 1; assertNotEquals("pillar", first(base | BL3, cs), "pillar needs 4 blocks");
         assertEquals("pillar", first(base | BL2 | BL3 | BL4, cs));
@@ -160,11 +160,15 @@ class PlayerGoapV2Test {
         Att runLate = new Att(RUN, new float[MF2], 0, 1, false, 5, 0); // never got away, but the loot came 300 ticks later at no cost
         gp.open.addAll(List.of(reached, hurt, runLate));
         gp.tLoot = 300;
+        gp.pathLog.add(new long[] {0, RUN}); // RUN ran on the way to the loot; the shelter did not
         int n = b.mrows.size();
         gp.settleAttempts(TRIAL, false);
         assertTrue(reached.ok); assertFalse(hurt.ok, "cost outweighs reaching it"); assertFalse(runLate.ok);
         assertEquals(Math.pow(.5, 300.0 / LONG_HALF), runLate.late, 1e-9);
         assertEquals(List.of(true, false, true), b.mrows.subList(n, n + 3).stream().map(Row::good).toList(), "late credit turns the cheap failure into a success");
+        Att off = new Att(BARR2, new float[MF2], 0, 1, false, 5, 0);
+        gp.open.add(off); gp.settleAttempts(TRIAL, false);
+        assertEquals(0, off.late, "an action that was not on the realised path gets no late credit");
         Att safe = new Att(PIL2, new float[MF2], 0, 1, false, 5, 0);
         gp.open.add(safe);
         gp.settleAttempts(TRIAL + 50, true);

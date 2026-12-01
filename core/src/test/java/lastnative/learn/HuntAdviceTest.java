@@ -37,10 +37,7 @@ class HuntAdviceTest {
             assertEquals(r.get("p").getAsDouble(), m.p(r.get("action").getAsString(), x(r.getAsJsonArray("x"))), 1e-9, "row " + n++);
         }
         assertEquals(40, n);
-        // a shorter (older) row is the same as the row padded with NaN
-        double[] shortX = {3, .5, 0, 1, 0, .4};
-        double[] padded = HuntSchema.fit(shortX);
-        assertEquals(m.p("attack", padded), m.p("attack", shortX), 0);
+        assertThrows(IllegalArgumentException.class, () -> m.p("attack", new double[] {3, .5, 0, 1, 0, .4}));
     }
 
     @Test void correctionStartsNeutralAndShiftsTowardTheResidual() throws IOException {
@@ -79,8 +76,8 @@ class HuntAdviceTest {
         String old = System.getProperty(HuntAdvice.PROPERTY);
         System.setProperty(HuntAdvice.PROPERTY, "catboost");
         try {
-            MoaCost moa = new MoaCost(null, HuntBrain.KINDS, 26);
-            double[] row = new double[26];
+            MoaCost moa = new MoaCost(null, HuntBrain.KINDS, HuntSchema.NAMES.size());
+            double[] row = new double[HuntSchema.NAMES.size()];
             double p = moa.p("attack", row), f = moa.factor("attack", row);
             assertNull(HuntAdvice.attach(moa, dir.resolve("none.json"), null));
             assertNull(HuntAdvice.attach(moa, "not json", null));

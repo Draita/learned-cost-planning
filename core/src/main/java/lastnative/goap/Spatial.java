@@ -99,6 +99,7 @@ public final class Spatial {
     public static FloodSpace.World flood(WorldView w) {
         return new FloodSpace.World() {
             public boolean loaded(int x, int z) { return w.loaded(x, z); }
+            public long coverRevision() { return w.coverRevision(); }
             public int sky(int x, int y, int z) { return w.sky(x, y, z); }
             public boolean solid(int x, int y, int z) { return w.solid(x, y, z); }
             public boolean liquid(int x, int y, int z) { return w.liquid(x, y, z); }
@@ -109,8 +110,18 @@ public final class Spatial {
         };
     }
 
+    /** Last openings per brain flood memory: reused while the forecast stays in the same coarse region, the world revision is unchanged and under CACHE_TICKS have passed. */
+    private record Cached(int rx, int ry, int rz, long rev, long tick, List<Vec> out) {}
+    private static final Map<FloodSpace.Memory, Cached> CACHE = Collections.synchronizedMap(new WeakHashMap<>());
+    static final int CACHE_TICKS = 100;
+
     static List<Vec> openings(WorldView w, FloodSpace.Memory fm, Forecast at) {
+        int rx = (int) Math.floor(at.pos().x()) >> 3, ry = (int) Math.floor(at.pos().y()) >> 2, rz = (int) Math.floor(at.pos().z()) >> 3; long rev = w.coverRevision();
+        Cached c = CACHE.get(fm);
+        if (c != null && c.rx() == rx && c.ry() == ry && c.rz() == rz && c.rev() == rev && at.tick() - c.tick() >= 0 && at.tick() - c.tick() < CACHE_TICKS) return c.out();
         var scan = FloodSpace.observe(fm, flood(w), new FloodSpace.Vec(at.pos().x(), at.pos().y(), at.pos().z()), at.tick(), List.of(), 0);
-        return scan.openings().stream().limit(OPENINGS).map(o -> new Vec(o.pos().x(), o.pos().y(), o.pos().z())).toList();
+        List<Vec> out = scan.openings().stream().limit(OPENINGS).map(o -> new Vec(o.pos().x(), o.pos().y(), o.pos().z())).toList();
+        CACHE.put(fm, new Cached(rx, ry, rz, rev, at.tick(), out));
+        return out;
     }
 }

@@ -42,7 +42,7 @@ class PlayerSchemaTest {
     }
 
     @Test void correctionStartsNeutralAndLearns() throws IOException {
-        HuntAdvice a = new HuntAdvice(PlayerSchema.model(res("player_tiny_model.json")), null, PlayerSchema.ACTIONS, PlayerSchema.NAMES.size(), PlayerSchema::phi, 6);
+        HuntAdvice a = new HuntAdvice(PlayerSchema.model(res("player_tiny_model.json")), null, PlayerSchema.ACTIONS, PlayerSchema.NAMES.size(), PlayerSchema::phi, PlayerSchema.PHI.length + 1);
         double[] row = x(JsonParser.parseString(res("player_tiny_expected.json")).getAsJsonArray().get(0).getAsJsonObject().getAsJsonArray("x"));
         for (String k : PlayerSchema.ACTIONS) assertEquals(a.base(k, row), a.p(k, row), 1e-12, k);
         double base = a.base("engage", row);

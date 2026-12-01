@@ -43,10 +43,10 @@ final class Behaviour extends EchoBehaviour {
             var b = m.body();
             if (b != null) b.level().playSound(null, b.getX(), b.getY(), b.getZ(), ModSounds.HURT, SoundSource.HOSTILE, 1.5f, .6f);
         }
-        /** Signal A is low, B high: the same vanilla sound at two pitches (sounds.json), heard by the player as well as by packmates (Comms.call). */
+        /** Calls A..F: the same vanilla sound at six pitches (sounds.json), A low to D high, E and F quieter replies; the same vanilla sound at two pitches (sounds.json), heard by the player as well as by packmates (Comms.call). */
         public void signal(int which, long now) {
             var b = m.body();
-            if (b != null) b.level().playSound(null, b.getX(), b.getY(), b.getZ(), which == 0 ? ModSounds.SIGNAL_A : ModSounds.SIGNAL_B, SoundSource.HOSTILE, 1.2f, 1f);
+            if (b != null) b.level().playSound(null, b.getX(), b.getY(), b.getZ(), ModSounds.SIGNALS[which], SoundSource.HOSTILE, 1.2f, 1f);
         }
         public Pressure pressure() { return m.s.pressure; }
         public Comms comms() { return m.s.comms; }

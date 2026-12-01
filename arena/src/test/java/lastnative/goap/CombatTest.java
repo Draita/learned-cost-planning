@@ -73,5 +73,6 @@ class CombatTest {
         }
         for (String id : new String[] {"player", "minecraft:zombie"})
             assertEquals(0, moa.deaths(UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "front"), id);
+        MoaCost.flush();   // async journal writes must land before @TempDir is deleted
     }
 }

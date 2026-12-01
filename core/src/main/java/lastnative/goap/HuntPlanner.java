@@ -33,11 +33,12 @@ public final class HuntPlanner {
 
     public static final int NODES = 3000;
     /** A packmate as the planner knows it: where it stands, where it is heading (null = unknown) and the tick it plans to strike (-1 = unknown). */
-    public record Mate(Vec pos, Vec target, long strike, double hp) {
-        public Mate(Vec pos, Vec target, long strike) { this(pos, target, strike, Double.NaN); }
+    public record Mate(Vec pos, Vec target, long strike, double hp, UUID id) {
+        public Mate(Vec pos, Vec target, long strike, double hp) { this(pos, target, strike, hp, null); }
+        public Mate(Vec pos, Vec target, long strike) { this(pos, target, strike, Double.NaN, null); }
     }
     /** Steps a plan may have: maxMoves moves, the wait, the strike, and a signal when one is on offer. */
-    int depth() { return (DEEPEN ? MAX_MOVES : (int) tune.get("maxMoves")) + 2 + (signalReady && tune.get("signalOn") > 0 && !(DEEPEN && SIGNAL.equals("post")) ? 1 : 0); }
+    int depth() { return (DEEPEN ? MAX_MOVES : (int) tune.get("maxMoves")) + 2 + ((signalReady || replyReady) && tune.get("signalOn") > 0 && !(DEEPEN && SIGNAL.equals("post")) ? 1 : 0); }
     /** Longest unseen time a chase is still offered; HuntBrain.LOST_CHASE in seconds. */
     static final double CHASE_SECONDS = HuntBrain.LOST_CHASE / 20.0;
     /** Live guard only: NODES is the real, deterministic bound. A search the clock cuts short is counted in timedOut and logged. */
@@ -80,8 +81,19 @@ public final class HuntPlanner {
     public Vec breach;
     public double climbTo = Double.NaN;
     public double chaseHeld = Double.NaN;
-    public double[] heard = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
-    public boolean signalReady;
+    /** Signals heard, per call A..D three values: distance of the caller, seconds since the call, the caller's distance to the player when it called (NaN = none heard within the signal memory). Set by the brain. */
+    public final double[] heard = nans(12);
+    /** Replies to my last call, {E age s, E distance, F age s, F distance} (NaN = none), whether a reply may be given now and the distance of the Echo it would go to. Set by the brain. */
+    public final double[] reply = nans(4);
+    public boolean signalReady, replyReady;
+    public double callerDist = Double.NaN;
+    /** The player's last known velocity (blocks per tick, null = unknown) and the seconds since the newest clue to where it is (seen, heard, hinted; NaN = use the sighting). Set by the brain. */
+    public Vec preyVel;
+    public double evidenceAge = Double.NaN;
+    /** The decision's alternatives, for the offline journal: names of actions whose preconditions held (not the first step), at most ALT_CAP, set by decide(). */
+    public List<String> alternatives = List.of();
+    static final int ALT_CAP = 16;
+    private static double[] nans(int n) { double[] a = new double[n]; Arrays.fill(a, Double.NaN); return a; }
     /** Research counters: how many decisions offered a throw / break / climb (preconditions held in think). */
     public final long[] offered = new long[3];
     /** Set by the brain each replan: seconds since the pack last hurt this player (NaN = unknown) and seconds until its next rock throw is allowed (0 = ready). */
@@ -170,7 +182,17 @@ public final class HuntPlanner {
             mateSeen = n / (double) mates.size();
         }
         boolean sig = signalReady && hunt != null && tune.get("signalOn") > 0;
-        if (sig) { actions.add(Actions.signal("signalA", tune)); actions.add(Actions.signal("signalB", tune)); }
+        if (sig) {
+            actions.add(Actions.signal("signalA", tune)); actions.add(Actions.signal("signalB", tune)); // broadcast
+            // C and D are addressed: to one of the 3 nearest known mates, or to every mate within NEAR_MATES
+            List<Mate> known = recipients("signalC", spots.get(0).pos());
+            for (String k : new String[] {"signalC", "signalD"}) {
+                for (int i = 0; i < Math.min(3, known.size()); i++) actions.add(Actions.signal(k + "/m" + i, tune));
+                if (known.stream().anyMatch(m -> m.pos().dist(spots.get(0).pos()) <= NEAR_MATES)) actions.add(Actions.signal(k + "/near", tune));
+            }
+        }
+        // E and F answer a call heard a moment ago, to its caller only, for almost nothing
+        if (replyReady && hunt != null && tune.get("signalOn") > 0) { actions.add(Actions.signal("signalE", tune, tune.get("replyCost"))); actions.add(Actions.signal("signalF", tune, tune.get("replyCost"))); }
         int depth = depth();
         Map<String, Double> moaBaked = new HashMap<>(); // the MoA factor already inside each action's chance (beam ranking divides it out or swaps it)
         State start = startState(q, hunt, spots);
@@ -178,8 +200,11 @@ public final class HuntPlanner {
         xStall = stall; xRockIn = rockIn; xPack = pack; xMates = mates;
         if (moa != null && hunt != null && tune.get("moaWeight") != 0) {
             // MOA: an action that works better here than actions usually do gets a higher chance, a worse one lower; 1 leaves it untouched
+            // each action is scored at its own vector; "usual" is the mean over all candidates, each at its own
+            List<Map.Entry<String, double[]>> pool = new ArrayList<>();
+            for (Action<State> a : actions) pool.add(Map.entry(Actions.kind(a.name()), x(a.name())));
             actions.replaceAll(a -> {
-                double f = moa.factor(Actions.kind(a.name()), x(a.name()));
+                double f = moa.factor(Actions.kind(a.name()), x(a.name()), pool);
                 moaBaked.put(a.name(), f);
                 return f == 1 ? a : Actions.weigh(a, f);
             });
@@ -587,7 +612,7 @@ public final class HuntPlanner {
         if (hunt != null && hunt.explore() && plan != null && !plan.steps().isEmpty() && rate > 0) {
             String current = Actions.kind(plan.steps().get(0).name());
             List<Action<State>> alt = actions.stream().filter(a -> !Actions.kind(a.name()).equals(current) && a.pre().test(start)
-                && !(a.name().equals("attack") && !q.mayStrike())).toList();
+                && !(a.name().equals("attack") && !q.mayStrike()) && !a.name().startsWith("signalE") && !a.name().startsWith("signalF")).toList();
             if (!alt.isEmpty()) {
                 propensity = Math.max(0, 1 - rate);
                 if (random.nextDouble() < rate) {
@@ -600,12 +625,15 @@ public final class HuntPlanner {
         }
         // a small share of plans start with a signal: a call has to be tried before the hunt outcome can say what it is worth
         if (sig && plan != null && !plan.steps().isEmpty() && plan.steps().stream().noneMatch(a -> a.name().startsWith("signal")) && random.nextDouble() < tune.get("signalExplore")) {
-            String which = random.nextBoolean() ? "signalA" : "signalB";
-            Action<State> pick = actions.stream().filter(a -> a.name().equals(which)).findFirst().orElseThrow();
-            List<Action<State>> steps = new ArrayList<>(List.of(pick)); steps.addAll(plan.steps());
-            State e = plan.end();
-            plan = new Plan<>(plan.goal(), List.copyOf(steps), new State(e.at(), e.tick(), e.chance(), e.near(), e.hidden(), e.struck(), e.moved(), e.frozen(), e.holding(), true),
-                plan.cost() + tune.get("signalCost"), plan.utility() - tune.get("signalCost"));
+            // one of A..D, a random addressing variant for C and D
+            List<Action<State>> calls = actions.stream().filter(a -> a.name().matches("signal[ABCD](/.*)?")).toList();
+            plan = withFirst(plan, calls.get(random.nextInt(calls.size())), tune.get("signalCost"));
+        }
+        // a call heard a moment ago may be answered at random (E or F, to its caller): a reply has to be tried before the hunt outcome can say what it is worth
+        if (hunt != null && plan != null && !plan.steps().isEmpty() && plan.steps().stream().noneMatch(a -> a.name().startsWith("signal")) && actions.stream().anyMatch(a -> a.name().equals("signalE"))
+            && random.nextDouble() < tune.get("replyExplore")) {
+            String which = random.nextBoolean() ? "signalE" : "signalF";
+            plan = withFirst(plan, actions.stream().filter(a -> a.name().equals(which)).findFirst().orElseThrow(), tune.get("replyCost"));
         }
         // a small share of plans start with a newer verb whose preconditions hold (throw, break, climb): it has to be tried before the learners can price it
         if (hunt != null && hunt.explore() && plan != null && !explored && random.nextDouble() < tune.get("verbExplore")) {
@@ -615,6 +643,23 @@ public final class HuntPlanner {
                 plan = new Plan<>(plan.goal(), List.of(pick), pick.effect().apply(start), pick.cost().applyAsDouble(start), plan.utility());
                 explored = true; propensity = tune.get("verbExplore") / verbs.size();
             }
+        }
+        alternatives = List.of();
+        if (hunt != null && plan != null && !plan.steps().isEmpty() && moa != null) {
+            String first = plan.steps().get(0).name();
+            Set<String> dedupe = new HashSet<>();
+            Map<String, List<String>> byKind = new LinkedHashMap<>();
+            for (Action<State> a : actions) {
+                if (a.name().equals(first) || !a.pre().test(start) || a.name().equals("attack") && !q.mayStrike()) continue;
+                if (dedupe.add(Actions.kind(a.name()) + Arrays.hashCode(x(a.name())))) byKind.computeIfAbsent(Actions.kind(a.name()), k -> new ArrayList<>()).add(a.name());
+            }
+            List<String> alts = new ArrayList<>(); // round robin over the kinds, so the many moves do not crowd out the rest
+            for (int i = 0; alts.size() < ALT_CAP && alts.size() < dedupe.size(); i++) {
+                boolean any = false;
+                for (List<String> l : byKind.values()) if (i < l.size() && alts.size() < ALT_CAP) { alts.add(l.get(i)); any = true; }
+                if (!any) break;
+            }
+            alternatives = alts;
         }
         long nanos = System.nanoTime() - t0;
         if (TRACE != null && DEEPEN && resume == null) TRACE.add(new long[] {deepest(), nanos, setup, stats.children, passChildren[1], passChildren[2], passChildren[3], passChildren[4], spots.size(), actions.size(), f.goals().size()});
@@ -628,6 +673,26 @@ public final class HuntPlanner {
             : features(hunt, sit, spots.get(0), Actions.kind(plan.steps().get(0).name()));
         return new Result(spots, plan, features, explored, propensity, f.q().forecasts());
     }
+
+    /** The plan with a signal step in front. */
+    private static Plan<State> withFirst(Plan<State> plan, Action<State> pick, double cost) {
+        List<Action<State>> steps = new ArrayList<>(List.of(pick)); steps.addAll(plan.steps());
+        State e = plan.end();
+        return new Plan<>(plan.goal(), List.copyOf(steps), new State(e.at(), e.tick(), e.chance(), e.near(), e.hidden(), e.struck(), e.moved(), e.frozen(), e.holding(), true),
+            plan.cost() + cost, plan.utility() - cost);
+    }
+
+    /** Mates a call "signalX[/mI|/near]" reaches from where it is given: A and B everyone within signalRange, C and D the I-th nearest (of the 3 nearest) or all within NEAR_MATES. Only mates with an id. */
+    List<Mate> recipients(String name, Vec from) {
+        if (mates == null) return List.of();
+        List<Mate> byDist = mates.stream().filter(m -> m.id() != null).sorted(Comparator.comparingDouble(m -> m.pos().dist(from))).toList();
+        String[] part = name.split("/");
+        if (part.length < 2) return byDist.stream().filter(m -> m.pos().dist(from) <= tune.get("signalRange")).toList();
+        if (part[1].equals("near")) return byDist.stream().filter(m -> m.pos().dist(from) <= NEAR_MATES).toList();
+        int i = Integer.parseInt(part[1].substring(1));
+        return i < byDist.size() ? List.of(byDist.get(i)) : List.of();
+    }
+    static final double NEAR_MATES = 16;
 
     /** The player can see p: inside the screen cone and a clear line from the eye. */
     private boolean sees(Vec eye, Vec look, Vec p) {
@@ -655,28 +720,40 @@ public final class HuntPlanner {
     /** Observation only (research trace): the cached features of an action, never computed here. */
     double[] peekX(String name) { return lastX.get(name); }
 
-    /** MOA's features for an action of the last hunt decision: the situation here, then what sets this candidate apart. NaN = unknown. */
+    /** MOA's features for an action of the last hunt decision: the situation here, then what sets this candidate apart (every slot of the candidate's own target). NaN = unknown / not applicable. */
     double[] x(String name) {
         return lastX.computeIfAbsent(name, n -> {
             String[] part = n.split("/");
-            int at = switch (part[0]) { case "move", "watch", "ambush", "shadow", "follow", "feint" -> Integer.parseInt(part[1]); default -> 0; };
+            String kind = part[0];
+            boolean onSpot = switch (kind) { case "move", "watch", "ambush", "shadow", "follow", "feint" -> true; default -> false; };
+            int at = onSpot ? Integer.parseInt(part[1]) : 0;
             Spot here = lastSpots.get(0), to = lastSpots.get(at);
-            Vec eye = lastQuery.eye();
+            Vec eye = lastQuery.eye(), pv = prey;
+            // where the action takes place: the spot, the player (throw, attack, chase), the block (break), the ledge (climb), the forecast's place (wait), else here
+            Vec tp = onSpot ? to.pos() : switch (kind) {
+                case "throw", "attack", "chase" -> pv;
+                case "break" -> breach;
+                case "climb" -> pv == null || Double.isNaN(climbTo) ? null : new Vec(pv.x(), climbTo, pv.z());
+                case "wait" -> { int j = Integer.parseInt(part[1]); yield j < lastQuery.forecasts().size() ? lastQuery.forecasts().get(j).pos() : null; }
+                default -> here.pos();
+            };
+            if (tp == null) tp = here.pos();
+            boolean atHere = tp == here.pos();
             double[] x = Arrays.copyOf(situation(lastHunt, lastQuery.sit(), here), FEATURES);
-            Arrays.fill(x, SIDE, FEATURES, Double.NaN); // new slots: unknown unless filled below (feat 0 keeps them so)
+            Arrays.fill(x, SIDE, FEATURES, Double.NaN); // unknown unless filled below (feat 0 keeps them so)
             x[PACK] = xPack;
             // travel time at walking pace for every gait: the gait is the action kind itself (move/q, move/w, move/r), so the three moves to one
             // spot share one vector and the advice prices them with one model call (HuntAdvice caches by vector) instead of three
-            x[SITUATION] = here.pos().dist(to.pos()) / config.speed(Mode.WALK); // travel time at walking pace, seconds
-            x[SITUATION + 1] = eye == null ? Double.NaN : route(lastSpots, eye).of(0, at); // exposure on the way
-            x[SITUATION + 2] = eye == null ? Double.NaN : to.concealed() ? 1 : 0; // cover on arrival
-            x[SITUATION + 3] = eye == null ? Double.NaN : lastHunt.secondsSinceSeen(); // evidence age
+            x[SITUATION] = here.pos().dist(tp) / config.speed(Mode.WALK); // travel time at walking pace, seconds
+            x[SITUATION + 1] = eye == null ? Double.NaN : onSpot ? route(lastSpots, eye).of(0, at) : atHere ? 0 : exposureAlong(eye, here.pos(), tp); // exposure on the way
+            x[SITUATION + 2] = eye == null ? Double.NaN : onSpot ? (to.concealed() ? 1 : 0) : atHere ? (here.concealed() ? 1 : 0) : Double.NaN; // cover on arrival
+            x[SITUATION + 3] = eye == null ? Double.NaN : Double.isNaN(evidenceAge) ? lastHunt.secondsSinceSeen() : evidenceAge; // age of the newest clue (seen, heard, hinted)
             x[SITUATION + 4] = lastQuery.forecasts().isEmpty() ? Double.NaN : 1 - lastQuery.forecasts().stream().mapToDouble(Forecast::p).max().orElse(0);
-            x[SITUATION + 5] = reserved == null ? Double.NaN : reserved.contains(to.pos()) ? 1 : 0;
+            x[SITUATION + 5] = reserved == null ? Double.NaN : reserved.contains(onSpot ? to.pos() : Vec.cell(tp.bx(), tp.by(), tp.bz())) ? 1 : 0;
             if (tune.get("feat") > 0) {
-                String side = eye == null || lastQuery.look() == null ? null : Memory.side(eye, lastQuery.look(), to.pos());
+                String side = eye == null || lastQuery.look() == null ? null : Memory.side(eye, lastQuery.look(), name.startsWith("move") ? tp : here.pos());
                 x[SIDE] = side == null ? Double.NaN : switch (side) { case "front" -> 0; case "side" -> 1; default -> 2; };
-                x[SDEATHS] = side == null ? Double.NaN : deaths.applyAsInt(side); // deaths against this player from the side this spot faces
+                x[SDEATHS] = side == null ? Double.NaN : deaths.applyAsInt(side); // deaths against this player from the side this target faces
                 x[ALLIES] = allies; x[INTRUDE] = intrusion;
                 x[HELD] = chaseHeld;
                 x[MSEEN] = mateSeen;
@@ -684,13 +761,16 @@ public final class HuntPlanner {
                     double eta = Double.NaN, dist = Double.NaN;
                     for (Mate m : xMates) {
                         if (m.strike() >= 0) { double e = (m.strike() - lastQuery.tick()) / 20.0; if (Double.isNaN(eta) || Math.abs(e) < Math.abs(eta)) eta = e; }
-                        if (m.target() != null) { double d = m.target().dist(to.pos()); if (Double.isNaN(dist) || d < dist) dist = d; }
+                        if (m.target() != null) { double d = m.target().dist(tp); if (Double.isNaN(dist) || d < dist) dist = d; }
                     }
                     x[METEA] = eta; x[MSPOT] = dist;
                 }
-                x[SIGA] = heard[0]; x[SIGA + 1] = heard[1]; x[SIGB] = heard[2]; x[SIGB + 1] = heard[3];
+                for (int k = 0; k < 2; k++) { x[SIGA + 2 * k] = heard[3 * k]; x[SIGA + 2 * k + 1] = heard[3 * k + 1]; }
+                for (int k = 0; k < 2; k++) { x[SIG_C + 2 * k] = heard[6 + 3 * k]; x[SIG_C + 2 * k + 1] = heard[7 + 3 * k]; }
+                for (int k = 0; k < 4; k++) x[SIG_CALLER + k] = heard[3 * k + 2];
+                x[REPLY] = reply[0]; x[REPLY + 1] = reply[1]; x[REPLY + 2] = reply[2]; x[REPLY + 3] = reply[3];
                 x[PERCH] = perch; x[WET] = wet; x[UNREACH] = unreach; x[ESC_OPEN] = escOpen; x[ESC_COVERED] = escCovered;
-                x[COVERS_EXIT] = coversExit(to.pos()); x[GUARDS_EXIT] = guardsExit(to.pos());
+                x[COVERS_EXIT] = coversExit(tp); x[GUARDS_EXIT] = guardsExit(tp);
                 double[] hb = preyId == null ? null : memory.habit(preyId);
                 if (hb != null) { x[HAB_PERCH] = hb[0]; x[HAB_WET] = hb[1]; x[HAB_SHELTER] = hb[2]; x[HAB_HURT] = hb[3]; }
                 if (xMates != null) {
@@ -698,12 +778,56 @@ public final class HuntPlanner {
                     for (Mate m : xMates) { if (!Double.isNaN(m.hp())) { hp += m.hp(); hn++; } if (prey != null && m.pos().dist(prey) <= 6) close++; }
                     x[MATE_HP] = hn == 0 ? Double.NaN : hp / hn; x[MATES_CLOSE] = prey == null ? Double.NaN : close;
                 }
-                x[SPOT_LIGHT] = world.light(to.pos().bx(), to.pos().by(), to.pos().bz()) / 15.0;
-                x[ROUTE_LOUD] = loud(here.pos(), to.pos());
+                x[SPOT_LIGHT] = world.light(tp.bx(), tp.by(), tp.bz()) / 15.0;
+                x[ROUTE_LOUD] = loud(here.pos(), tp);
                 x[STALL] = xStall; x[ROCK_READY] = xRockIn;
+                // what sets the action apart by what it does (each only where it applies)
+                boolean unseen = lastHunt.dist() >= 99;
+                x[PREY_EYE] = eye == null || !unseen ? Double.NaN : tp.dist(eye);
+                x[ROCK_MARGIN] = kind.equals("throw") && pv != null ? config.rockMaxRange - here.pos().dist(pv) : Double.NaN;
+                x[BREAK_SECONDS] = kind.equals("break") ? breachSeconds : Double.NaN;
+                x[CLIMB_HEIGHT] = kind.equals("climb") && !Double.isNaN(climbTo) ? climbTo - here.pos().y() : Double.NaN;
+                x[TIME_TO_CONTACT] = switch (kind) {
+                    case "wait" -> Integer.parseInt(part[1]) < lastQuery.forecasts().size() ? Math.max(0, (lastQuery.forecasts().get(Integer.parseInt(part[1])).tick() - lastQuery.tick()) / 20.0) : Double.NaN;
+                    case "attack", "chase", "ambush", "shadow" -> pv == null ? Double.NaN : (pv.dist(onSpot ? to.pos() : here.pos()) - tune.get("strikeRange")) / config.speed(Mode.RUN);
+                    default -> Double.NaN;
+                };
+                if (kind.equals("move") || kind.equals("ambush") || kind.equals("watch") || kind.equals("wait")) {
+                    Vec c = kind.equals("wait") ? here.pos() : to.pos();
+                    double sum = 0;
+                    for (Forecast f : lastQuery.forecasts()) if (f.pos().dist(c) <= tune.get("strikeRange")) sum += f.p();
+                    x[FORECAST_COVER] = lastQuery.forecasts().isEmpty() ? Double.NaN : sum;
+                }
+                if (kind.equals("move") || kind.equals("feint") || kind.equals("watch")) {
+                    x[GAIN_EXPOSURE] = to.exposure() - here.exposure();
+                    x[GAIN_DIST] = pv == null ? Double.NaN : to.pos().dist(pv) - here.pos().dist(pv);
+                }
+                if (kind.equals("throw") || kind.equals("attack") || kind.equals("chase"))
+                    x[LEAD_BLOCKS] = preyVel == null ? Double.NaN : Math.hypot(preyVel.x(), preyVel.z()) * (config.rockWindup + HuntBrain.ROCK_FLIGHT);
+                if (kind.startsWith("signal")) {
+                    if (kind.equals("signalE") || kind.equals("signalF")) { x[ADDR_COUNT] = 1; x[ADDR_DIST] = callerDist; }
+                    else {
+                        List<Mate> rec = recipients(n, here.pos());
+                        x[ADDR_COUNT] = rec.size();
+                        double near = Double.NaN, eta = Double.NaN;
+                        for (Mate m : rec) {
+                            double d = m.pos().dist(here.pos());
+                            if (Double.isNaN(near) || d < near) near = d;
+                            if (m.strike() >= 0) { double e = (m.strike() - lastQuery.tick()) / 20.0; if (Double.isNaN(eta) || Math.abs(e) < Math.abs(eta)) eta = e; }
+                        }
+                        x[ADDR_DIST] = near; x[ADDR_ETA] = eta;
+                    }
+                }
             }
             return x;
         });
+    }
+
+    /** Share of the straight walk from a to b that eye can see (samples at 1/4, 1/2, 3/4, body height). */
+    private double exposureAlong(Vec eye, Vec a, Vec b) {
+        int seen = 0;
+        for (double t : new double[] {.25, .5, .75}) if (world.clear(eye, Spatial.along(a, b, t).add(0, 1.6, 0))) seen++;
+        return seen / 3.0;
     }
 
     /** Near-duplicate candidates (within MERGE_DIST, same cover, exposure within MERGE_EXPOSURE) add moves for nothing: the first of them in order stands.
@@ -825,22 +949,22 @@ public final class HuntPlanner {
         if (h.dist() >= 99) x[0] = Double.NaN; // unseen: unknown to the learners (the CatBoost model keeps its trained 99)
         return x;
     }
-    /** Candidate slots 0-5 are the original six; the rest were appended, so older journals (shorter rows, padded with NaN) still load. */
     static final int SITUATION = 11, CANDIDATE = 15;
-    /** DEPTH = "moves already made + 1" of the candidate, filled only when the run starts with -Dgoap.deepen or -Dgoap.moaRank (else NaN).
-     *  Training rows (the executed first action) leave it NaN; beam ranking queries fill it with the candidate's place in the plan (2, 3, 4).
-     *  After it (schema v2): side_deaths, allies, intrusion. Old journals are shorter and pad NaN. */
+    /** DEPTH = the step's place in the plan (1 = first), set when its attempt is journaled and by beam ranking queries (2, 3, 4); NaN in a plain vector. */
     static final boolean DEPTH_FEATURE = Boolean.getBoolean("goap.deepen") || Boolean.getBoolean("goap.moaRank");
     static final int DEPTH = SITUATION + CANDIDATE, SDEATHS = DEPTH + 1, ALLIES = DEPTH + 2, INTRUDE = DEPTH + 3,
         PERCH = DEPTH + 4, WET = DEPTH + 5, UNREACH = DEPTH + 6, ESC_OPEN = DEPTH + 7, ESC_COVERED = DEPTH + 8, COVERS_EXIT = DEPTH + 9, GUARDS_EXIT = DEPTH + 10,
         HAB_PERCH = DEPTH + 11, HAB_WET = DEPTH + 12, HAB_SHELTER = DEPTH + 13, HAB_HURT = DEPTH + 14, MATE_HP = DEPTH + 15, MATES_CLOSE = DEPTH + 16,
-        SPOT_LIGHT = DEPTH + 17, ROUTE_LOUD = DEPTH + 18, STALL = DEPTH + 19, ROCK_READY = DEPTH + 20, FEATURES = DEPTH + 21;
-    static final int SIDE = SITUATION + 6, HELD = SITUATION + 7, MSEEN = SITUATION + 8, METEA = SITUATION + 9, MSPOT = SITUATION + 10, SIGA = SITUATION + 11, SIGB = SITUATION + 13;
+        SPOT_LIGHT = DEPTH + 17, ROUTE_LOUD = DEPTH + 18, STALL = DEPTH + 19, ROCK_READY = DEPTH + 20,
+        PREY_EYE = DEPTH + 21, ROCK_MARGIN = DEPTH + 22, BREAK_SECONDS = DEPTH + 23, CLIMB_HEIGHT = DEPTH + 24, TIME_TO_CONTACT = DEPTH + 25, FORECAST_COVER = DEPTH + 26,
+        GAIN_EXPOSURE = DEPTH + 27, GAIN_DIST = DEPTH + 28, LEAD_BLOCKS = DEPTH + 29,
+        SIG_C = DEPTH + 30, SIG_CALLER = DEPTH + 34, ADDR_COUNT = DEPTH + 38, ADDR_DIST = DEPTH + 39, ADDR_ETA = DEPTH + 40, REPLY = DEPTH + 41, FEATURES = DEPTH + 45;
+    static final int SIDE = SITUATION + 6, HELD = SITUATION + 7, MSEEN = SITUATION + 8, METEA = SITUATION + 9, MSPOT = SITUATION + 10, SIGA = SITUATION + 11;
     /** Terrain around the player (schema v3), worked out once per think from the last known place (NaN = unknown):
      *  perch = feet height above the highest floor of the 8 neighbour columns (pillar > 0, dug in < 0); wet = in liquid;
      *  unreach = a strike found no route near there; escOpen = share of 8 compass directions a player can walk ESC_R blocks along;
      *  escCovered = share of those a packmate (where it stands or heads) already lies along. No rule reads these: they are features. */
-    private double perch = Double.NaN, wet = Double.NaN, unreach = Double.NaN, escOpen = Double.NaN, escCovered = Double.NaN;
+    private double perch = Double.NaN, wet = Double.NaN, unreach = Double.NaN, escOpen = Double.NaN, escCovered = Double.NaN, breachSeconds = Double.NaN;
     private final boolean[] escape = new boolean[8], held = new boolean[8];
     private Vec prey;
     static final int ESC_R = 8;
@@ -850,7 +974,7 @@ public final class HuntPlanner {
     private void terrain(Query q) {
         prey = q.eye() == null ? null : q.eye().add(0, -1.62, 0);
         perch = wet = unreach = escOpen = escCovered = Double.NaN;
-        breach = null; climbTo = Double.NaN;
+        breach = null; climbTo = Double.NaN; breachSeconds = Double.NaN;
         Arrays.fill(escape, false); Arrays.fill(held, false);
         if (prey == null) return;
         int x = prey.bx(), y = prey.by(), z = prey.bz(), top = Integer.MIN_VALUE;
@@ -872,6 +996,7 @@ public final class HuntPlanner {
         }
         if (perch >= 2 && breakable(x, y - 1, z)) breach = Vec.cell(x, y - 1, z);
         else if (escOpen <= .125 || unreach == 1) breach = wall(prey, q.from());
+        if (breach != null && config.echoBreakRate > 0) breachSeconds = world.breakSeconds(breach.bx(), breach.by(), breach.bz()) / config.echoBreakRate;
         if (perch >= 2 && perch <= config.climbMax) climbTo = y;
     }
 

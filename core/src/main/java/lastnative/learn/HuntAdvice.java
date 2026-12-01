@@ -113,6 +113,21 @@ public final class HuntAdvice implements Advisor {
         return Math.max(lo, Math.min(hi, mine * b.length / usual));
     }
 
+    private List<Map.Entry<String, double[]>> poolSeen;
+    private double poolUsual;
+
+    /** Each action at its own vector: usual = mean over the pool of p(kind, x_kind) (one pool = one planner think: its mean is worked out once). */
+    @Override public synchronized double factor(String action, double[] x, List<Map.Entry<String, double[]>> pool) {
+        int a = actions.indexOf(action);
+        if (a < 0) return 1;
+        if (pool != poolSeen) {
+            double sum = 0; int m = 0;
+            for (var e : pool) { if (actions.indexOf(e.getKey()) >= 0) { sum += p(e.getKey(), e.getValue()); m++; } }
+            poolUsual = m == 0 ? .5 : sum / m; poolSeen = pool;
+        }
+        return Math.max(lo, Math.min(hi, p(action, x) / Math.max(1e-6, poolUsual)));
+    }
+
     @Override public synchronized void learn(String action, double[] x, boolean worked) {
         int a = actions.indexOf(action);
         if (a < 0) return;
@@ -148,10 +163,8 @@ public final class HuntAdvice implements Advisor {
     }
 
     private double[] fit(double[] x) {
-        if (x.length == width) return x;
-        double[] y = Arrays.copyOf(x, width);
-        for (int i = x.length; i < width; i++) y[i] = Double.NaN;
-        return y;
+        if (x.length != width) throw new IllegalArgumentException("expected " + width + " features, got " + x.length);
+        return x;
     }
 
     private static double[] phi(double[] v) {

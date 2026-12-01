@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "names": [
     "nearest_echo",
     "hp",
@@ -19,7 +19,7 @@
     "fire_uses_left",
     "pearl_available",
     "hazard_dist",
-    "in_fence_enclosure",
+    "fence_sides",
     "shelter_phase",
     "shelter_height",
     "shelter_hit",
@@ -28,7 +28,29 @@
     "last_seen_age",
     "echo_spread",
     "rock_near",
-    "ranged_hit_recent"
+    "ranged_hit_recent",
+    "echoes_los",
+    "closing_speed",
+    "heard_count",
+    "heard_age",
+    "heard_dist",
+    "hp_trend",
+    "time_left",
+    "open_dirs",
+    "echo_exit_cos",
+    "echo_loot_cos",
+    "loot_blocked",
+    "exit_blocked",
+    "hp_seen",
+    "loot_age",
+    "hidden_share",
+    "memory_only",
+    "none_known",
+    "act_dist",
+    "act_exposed",
+    "act_hidden",
+    "act_race",
+    "act_blocked"
   ],
   "actions": [
     "go_loot",
@@ -47,6 +69,7 @@
     "light_fire",
     "pearl",
     "fence",
-    "door"
+    "door",
+    "sneak_still"
   ]
 }

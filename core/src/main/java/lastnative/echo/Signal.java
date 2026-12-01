@@ -38,9 +38,14 @@ public enum Signal {
     STATUS(Cat.SELF, Scope.DIRECT, 400, .2, Field.HEALTH, Field.INTENT, Field.AT),
     ASK(Cat.SELF, Scope.DIRECT, 400, .3, Field.TARGET, Field.INTENT),
     ACK(Cat.SELF, Scope.DIRECT, 200, .1, Field.TARGET),
-    // two meaningless calls (the hunt outcome gives them whatever meaning they get); Talk never picks Cat.CALL
+    // four meaningless calls, A and B to every Echo in earshot, C and D addressed (the hunt outcome gives them whatever meaning they get); Talk never picks Cat.CALL
     CALL_A(Cat.CALL, Scope.BROADCAST, 100, .1, Field.AT),
-    CALL_B(Cat.CALL, Scope.BROADCAST, 100, .1, Field.AT);
+    CALL_B(Cat.CALL, Scope.BROADCAST, 100, .1, Field.AT),
+    CALL_C(Cat.CALL, Scope.BROADCAST, 100, .1, Field.AT),
+    CALL_D(Cat.CALL, Scope.BROADCAST, 100, .1, Field.AT),
+    // replies: E and F answer a call just heard and go to its caller only (the planner offers them for 40 ticks after the call)
+    CALL_E(Cat.CALL, Scope.DIRECT, 100, .1, Field.AT),
+    CALL_F(Cat.CALL, Scope.DIRECT, 100, .1, Field.AT);
 
     public enum Cat { HUNT, PLAYER, REINFORCE, POPULATION, THREAT, ROUTE, STRATEGY, SELF, CALL }
     /** DIRECT one Echo; BROADCAST everyone in earshot; TERRITORY members of the sender's territory (relayed);

@@ -90,7 +90,7 @@ public class EchoBehaviour {
         default void regroup(Vec player, long now) { }
         /** The shared run-or-fight learner (BreakOff.ARMS x BreakOff.FEATURES); null = the fixed health threshold. */
         default lastnative.goap.MoaCost breakOffMoa() { return null; }
-        /** The Echo gives signal which (0 = A, 1 = B): the body's sound, audible to the player. Packmates are reached through Comms.call. */
+        /** The Echo gives signal which (0 = A .. 5 = F): the body's sound, audible to the player. Packmates are reached through Comms.call. */
         default void signal(int which, long now) { }
         /** A holder joins once the player is on top of it (false = only a hit or the strike releases it; Arena A/B). */
         default boolean holdRelease() { return true; }
@@ -337,7 +337,8 @@ public class EchoBehaviour {
                 if (sig == Signal.THREAT && pl.at() != null && activity != Activity.HUNT) { avoid = pl.at(); avoidUntil = now + 600; acted = true; }
             }
             case HELP, HUNT_CALL, ATTACK_NOW -> acted = strategize(sig, pl.strategy()) | pl.at() != null && pl.target() != null && h.health() > .4 + .4 * (1 - Math.min(1, h.aggression())) && joinHunt(pl.target(), pl.at(), now);
-            case CALL_A, CALL_B -> { if (pl.at() != null) h.creature().heardSignal(sig == Signal.CALL_A ? 0 : 1, flat(pl.at(), pos)); } // no meaning wired in: the learner features carry it
+            case CALL_A, CALL_B, CALL_C, CALL_D -> { if (pl.at() != null) h.creature().heardSignal(sig.ordinal() - Signal.CALL_A.ordinal(), flat(pl.at(), pos), pl.at(), msg.from()); }
+            case CALL_E, CALL_F -> { if (pl.at() != null) h.creature().heardReply(sig.ordinal() - Signal.CALL_E.ordinal(), flat(pl.at(), pos)); } // no meaning wired in: the learner features carry it
             case HUNT_ABORT -> { if (pl.target() != null && pl.target().equals(prey)) { approved = false; acted = true; } }
             case DANGER_ZONE -> { if (pl.at() != null) { avoid = pl.at(); avoidUntil = now + 1200; acted = true; } }
             case HUNT_JOIN, ROLE_CLAIM, ACK, STATUS -> { if (echo && msg.to() != null) { facts.kin().coop(msg.from(), true); acted = true; } }
@@ -521,21 +522,22 @@ public class EchoBehaviour {
             for (var e : facts.kin().all()) {
                 if (e.id().equals(uid) || !e.dim().equals(h.dim()) || now - e.seen() > MATE_FRESH || flat(e.at(), pos) > HEARING || !Activity.HUNT.name().equalsIgnoreCase(e.activity())) continue;
                 Fact f = latest.get(e.id());
-                mates.add(new lastnative.goap.HuntPlanner.Mate(e.at(), f == null ? null : f.at(), f == null || f.due() <= 0 ? -1 : f.due(), e.health()));
+                mates.add(new lastnative.goap.HuntPlanner.Mate(e.at(), f == null ? null : f.at(), f == null || f.due() <= 0 ? -1 : f.due(), e.health(), e.id()));
             }
         }
         creature.brain().reserved = taken;
         creature.mates(mates, held);
+        creature.allies(mates == null ? 0 : mates.size()); // the allies feature (HuntPlanner.x) was never fed
         int sg = creature.takeSignal();
-        if (sg > 0) signal(sg, pos, now);
+        if (sg > 0) signal(sg, pos, now, creature.signalRecipients());
     }
     static final long MATE_FRESH = 200;
 
-    /** Signal A or B: the body makes the sound, every Echo in earshot gets the call as a heard signal. */
-    private void signal(int which, Vec pos, long now) {
+    /** Signal A to F: the body makes the sound; A and B reach every Echo in earshot, C and D the addressed mates, E and F (replies) only the caller. */
+    private void signal(int which, Vec pos, long now, List<UUID> to) {
         h.signal(which - 1, now);
-        var sig = which == 1 ? Signal.CALL_A : Signal.CALL_B;
-        h.comms().call(Comms.Msg.of(uid, sig, Signal.Payload.EMPTY.withTarget(null, pos), h.territory(), now), new Comms.Listener(uid, h.dim(), pos, h.territory()), h.listeners(), HEARING, now);
+        var sig = Signal.values()[Signal.CALL_A.ordinal() + which - 1];
+        h.comms().call(Comms.Msg.of(uid, sig, Signal.Payload.EMPTY.withTarget(null, pos), h.territory(), now), new Comms.Listener(uid, h.dim(), pos, h.territory()), h.listeners(), HEARING, now, to);
         h.traceOut(sig.name());
     }
 

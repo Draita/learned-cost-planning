@@ -106,7 +106,7 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     }
     static final int TRIAL = 200, TRIAL_GAP = 100, RELEVANT = 32, PROGRESS = 2;
     static final Set<String> PASSIVE = Set.of("wait", "freeze", "ambush", "shadow", "follow", "watch");
-    public static final List<String> KINDS = List.of("move/q", "move/w", "move/r", "wait", "freeze", "attack", "chase", "ambush", "shadow", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint");
+    public static final List<String> KINDS = List.of("move/q", "move/w", "move/r", "wait", "freeze", "attack", "chase", "ambush", "shadow", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint", "signalC", "signalD", "signalE", "signalF");
     private final List<Open> open = new ArrayList<>();
     private final Map<String, Long> triedAt = new HashMap<>();
     private Open current; // the attempt of the step being run
@@ -170,12 +170,20 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     private Open begin(String name, String kind, Seen s) {
         triedAt.put(kind, now);
         double[] x = brain.x(name).clone();
+        x[HuntPlanner.DEPTH] = plan != null && step < plan.steps().size() ? step + 1 : 1; // the step's place in the plan
         String target = s != null ? s.player() : last != null ? last.player() : null;
         var a = new MoaCost.Attempt(uuid(organism.id), uuid(target), moa.nextId(), now, kind, x, moa.p(kind, x), propensity,
             moa.stats().modelRev(), now + TRIAL);
         Open o = new Open(a, body, s != null);
         if (strikes(kind) && current != null && open.contains(current) && !current.a.kind().equals(kind)) o.assist = current;
         open.add(o);
+        if (altRows != null) { // the alternatives passed over at the decision, same id and tick: the offline journal only (never trained on here)
+            for (var e : altRows) {
+                double[] ax = e.getValue().clone(); ax[HuntPlanner.DEPTH] = 1;
+                moa.alt(new MoaCost.Attempt(a.actor(), a.target(), a.id(), now, e.getKey(), ax, moa.p(e.getKey(), ax), 1, a.modelRev(), a.deadline()), tune.hash());
+            }
+            altRows = null;
+        }
         return o;
     }
 
@@ -255,11 +263,26 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     private Vec noRoute; // where the player stood when a strike found no route; the forced strike skips that spot
     private int step;
     // ---- signals A/B and packmates: set by the host side (EchoBehaviour), read when planning ----
-    private int signalOut;                                  // 0 none, 1 A, 2 B: given by the plan, taken once by the host
+    private int signalOut;                                  // 0 none, 1..6 = A..F: given by the plan, taken once by the host
+    private List<UUID> signalTo;                            // who the call given goes to (null = every Echo in earshot)
     private long lastSignal = Long.MIN_VALUE / 4;
-    private final long[] heardAt = {Long.MIN_VALUE / 4, Long.MIN_VALUE / 4};
-    private final double[] heardDist = {Double.NaN, Double.NaN};
-    static final int HEARD_KEEP = 600;
+    private final long[] heardAt = new long[4];             // per call A..D: tick heard, caller distance, the caller's distance to the player then
+    private final double[] heardDist = new double[4], heardCallerPrey = new double[4];
+    private UUID callerId;                                  // the Echo whose A..D call may still be answered (E, F), once
+    private long callerTick = Long.MIN_VALUE / 4;
+    private double callerDist = Double.NaN;
+    private boolean replied = true;
+    private final long[] replyAt = new long[2];             // per reply E, F to my last call: tick heard and the replier's distance
+    private final double[] replyDist = new double[2];
+    {
+        Arrays.fill(heardAt, Long.MIN_VALUE / 4); Arrays.fill(heardDist, Double.NaN); Arrays.fill(heardCallerPrey, Double.NaN);
+        Arrays.fill(replyAt, Long.MIN_VALUE / 4); Arrays.fill(replyDist, Double.NaN);
+    }
+    /** A call is remembered this long (ticks); a reply is possible this long after hearing it. */
+    static final int SIGNAL_MEMORY = 6000, REPLY_WINDOW = 40;
+    /** Call counts by executed name (signalC/m0, signalE ...), "heard_E/F" replies and "reply_recipients" summed; for smoke reports only. */
+    public final java.util.Map<String, Long> calls = new java.util.concurrent.ConcurrentHashMap<>();
+    private List<Map.Entry<String, double[]>> altRows; // the last decision's passed-over alternatives (kind, vector), journaled with the next attempt opened
     /** Where this Echo's current plan strikes and when (tick); null = no plan with a strike. */
     public record Aim(Vec spot, long strike) {}
     private Intent intent, issued;
@@ -341,10 +364,18 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
     }
     static final int CROWD_AHEAD = 6, ROCK_FLIGHT = 20, OPEN_TIMEOUT = 400;
     static final boolean CROWD = !"false".equals(System.getProperty("echo.crowd")); // -Decho.crowd=false: routes ignore packmates (A/B)
-    /** A signal heard (which 0 = A, 1 = B) from dist blocks away, now. */
-    public void heardSignal(int which, double dist) { heardAt[which] = now; heardDist[which] = dist; }
-    /** The signal the plan just gave (1 = A, 2 = B, 0 = none); the host plays it. Cleared by the call. */
+    /** A call heard (which 0 = A .. 3 = D) from dist blocks away, given by caller at callerPos, now. It may be answered with E or F for REPLY_WINDOW ticks. */
+    public void heardSignal(int which, double dist, Vec callerPos, UUID caller) {
+        heardAt[which] = now; heardDist[which] = dist;
+        heardCallerPrey[which] = callerPos == null || last == null ? Double.NaN : flat(callerPos, last.pos());
+        callerId = caller; callerTick = now; callerDist = dist; replied = false;
+    }
+    /** A reply heard (which 0 = E, 1 = F) from dist blocks away: it answers my last call. */
+    public void heardReply(int which, double dist) { replyAt[which] = now; replyDist[which] = dist; calls.merge("heard_" + "EF".charAt(which), 1L, Long::sum); }
+    /** The signal the plan just gave (1 = A .. 6 = F, 0 = none); the host plays it. Cleared by the call. */
     public int takeSignal() { int s = signalOut; signalOut = 0; return s; }
+    /** Who the signal just given goes to: null = every Echo in earshot (A, B), else only those (C, D: the addressed mates; E, F: the caller). */
+    public List<UUID> signalRecipients() { return signalTo; }
     /** Spot and strike tick of the plan under way, for the intent a pack mate reads; null when the plan has no strike step. */
     public Aim aim() {
         if (plan == null || plan.end() == null || plan.steps().stream().noneMatch(a -> strikes(Actions.kind(a.name())))) return null; // any striking step (attack, chase, throw, break, climb)
@@ -612,7 +643,22 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         brain.quietSide = quietSide;
         brain.signalReady = tune.get("signalOn") > 0 && now - lastSignal >= tune.get("signalCooldown");
         brain.rockIn = rockIn(); brain.stall = stall();
-        for (int k = 0; k < 2; k++) { boolean fresh = now - heardAt[k] <= HEARD_KEEP; brain.heard[2 * k] = fresh ? heardDist[k] : Double.NaN; brain.heard[2 * k + 1] = fresh ? now - heardAt[k] : Double.NaN; }
+        for (int k = 0; k < 4; k++) {
+            boolean fresh = now - heardAt[k] <= SIGNAL_MEMORY;
+            brain.heard[3 * k] = fresh ? heardDist[k] : Double.NaN; brain.heard[3 * k + 1] = fresh ? (now - heardAt[k]) / 20.0 : Double.NaN; brain.heard[3 * k + 2] = fresh ? heardCallerPrey[k] : Double.NaN;
+        }
+        for (int k = 0; k < 2; k++) {
+            boolean fresh = now - replyAt[k] <= SIGNAL_MEMORY;
+            brain.reply[2 * k] = fresh ? (now - replyAt[k]) / 20.0 : Double.NaN; brain.reply[2 * k + 1] = fresh ? replyDist[k] : Double.NaN;
+        }
+        brain.replyReady = tune.get("signalOn") > 0 && !replied && callerId != null && now - callerTick <= REPLY_WINDOW;
+        brain.callerDist = brain.replyReady ? callerDist : Double.NaN;
+        brain.preyVel = known ? last.vel() : null;
+        long newest = Long.MIN_VALUE; // the newest clue to where the player is: a sighting, a sound (or a break), a hint from a mate
+        if (known) newest = seenTick;
+        if (heard != null) newest = Math.max(newest, heardTick);
+        if (hintPos != null) newest = Math.max(newest, hintTick);
+        brain.evidenceAge = newest == Long.MIN_VALUE ? Double.NaN : Math.max(0, now - newest) / 20.0;
         brain.lock = exploreLock != null ? "explore" : null;
         brain.noRoute = noRoute; brain.preyId = known ? last.player() : null;
         // exits are room geometry: the last room scan at a sighting of this player stays known after the live view lapses (never one the Echo did not scan)
@@ -621,6 +667,8 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
         var r = brain.think(new HuntPlanner.Query(body, now, forecasts, known ? last.pos().add(0, 1.62, 0) : null, known ? last.look() : null, m, strike,
             banned, visited.stream().filter(v -> now - v.tick() >= EXPLORE_TICKS).map(Stop::pos).toList(), sit), hunt);
         boolean wasThrow = plan != null && !plan.steps().isEmpty() && Actions.kind(plan.steps().get(0).name()).equals("throw");
+        altRows = null;
+        if (moa != null && !brain.alternatives.isEmpty()) { altRows = new ArrayList<>(); for (String alt : brain.alternatives) altRows.add(Map.entry(Actions.kind(alt), brain.x(alt).clone())); }
         spots = r.spots(); forecasts = r.forecasts(); plan = r.plan(); propensity = r.propensity(); planless = plan == null;
         if (plan != null && !plan.steps().isEmpty()) { int v = VERB_KINDS.indexOf(Actions.kind(plan.steps().get(0).name())); if (v >= 0) chosen[v]++; if (v == 0 && wasThrow) throwStat[6]++; }
         Vec target = firstMove(plan, spots);
@@ -788,8 +836,15 @@ public final class HuntBrain extends lastnative.agent.AgentBrain {
                     if (now - stepTick >= PEEK_HOLD) { next(); continue; }
                     return intent != null ? null : (intent = still(Act.WAIT, last == null ? null : last.pos(), "goap: peek"));
                 }
-                case "signalA", "signalB" -> { // a call: given once, then on with the plan (the attempt is opened here, the step is over at once)
-                    lastSignal = now; signalOut = part[0].equals("signalA") ? 1 : 2;
+                case "signalA", "signalB", "signalC", "signalD", "signalE", "signalF" -> { // a call: given once, then on with the plan (the attempt is opened here, the step is over at once)
+                    int which = part[0].charAt(6) - 'A';
+                    signalOut = which + 1;
+                    calls.merge(plan.steps().get(step).name(), 1L, Long::sum);
+                    if (which < 4) { // A..D: replies to an earlier call of mine no longer count for this one
+                        lastSignal = now;
+                        Arrays.fill(replyAt, Long.MIN_VALUE / 4); Arrays.fill(replyDist, Double.NaN);
+                        signalTo = which < 2 ? null : brain.recipients(plan.steps().get(step).name(), body).stream().map(HuntPlanner.Mate::id).toList();
+                    } else { signalTo = callerId == null ? List.of() : List.of(callerId); replied = true; calls.merge("reply_recipients", (long) signalTo.size(), Long::sum); } // E, F: only the caller hears it
                     if (moa != null) begin(plan.steps().get(step).name(), part[0], s);
                     next(); continue;
                 }

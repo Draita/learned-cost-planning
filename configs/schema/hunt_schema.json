@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "names": [
     "dist",
     "height",
@@ -47,7 +47,31 @@
     "spot_light",
     "route_loud",
     "stall_seconds",
-    "rock_ready"
+    "rock_ready",
+    "prey_dist_eye",
+    "rock_margin",
+    "break_seconds",
+    "climb_height",
+    "time_to_contact",
+    "forecast_cover_at_spot",
+    "spot_gain_exposure",
+    "spot_gain_dist",
+    "lead_blocks",
+    "sig_c_0",
+    "sig_c_1",
+    "sig_d_0",
+    "sig_d_1",
+    "sig_a_caller_prey",
+    "sig_b_caller_prey",
+    "sig_c_caller_prey",
+    "sig_d_caller_prey",
+    "addr_count",
+    "addr_dist",
+    "addr_eta",
+    "reply_e_age",
+    "reply_e_dist",
+    "reply_f_age",
+    "reply_f_dist"
   ],
   "actions": [
     "move/q",
@@ -66,6 +90,10 @@
     "throw",
     "break",
     "climb",
-    "feint"
+    "feint",
+    "signalC",
+    "signalD",
+    "signalE",
+    "signalF"
   ]
 }

@@ -22,7 +22,7 @@ public final class HuntModel {
      * Action kinds in the order the "action" feature encodes them; new kinds go at the end. The action is categorical: besides the
      * NAMES columns a model may split on column NAMES.size() + i, which is 1 when the action is ACTIONS.get(i), else 0.
      */
-    public static final List<String> ACTIONS = List.of("move/q", "move/w", "wait", "freeze", "attack", "chase", "ambush", "shadow", "move/r", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint");
+    public static final List<String> ACTIONS = List.of("move/q", "move/w", "wait", "freeze", "attack", "chase", "ambush", "shadow", "move/r", "follow", "watch", "signalA", "signalB", "throw", "break", "climb", "feint", "signalC", "signalD", "signalE", "signalF");
     private static final int ACTION = NAMES.indexOf("action");
     /** Gait feature: 0 for non-moving actions, 1 quiet, 2 walk, 3 run. */
     public static double gait(String kind) { return kind.equals("move/q") ? 1 : kind.equals("move/w") ? 2 : kind.equals("move/r") ? 3 : 0; }
@@ -164,15 +164,15 @@ public final class HuntModel {
     }
 
     /**
-     * Schema models: probability that action works for the MoaCost feature vector x (any length; shorter is padded with NaN, NaN = unknown).
+     * Schema models: probability that action works for the MoaCost feature vector x (x.length = the schema width, NaN = unknown).
      * An action outside HuntSchema.ACTIONS gets no action column set.
      */
     public double p(String action, double[] x) { return sig(raw(action, x)); }
 
     public double raw(String action, double[] x) {
         if (!schema) throw new IllegalStateException("not a schema model");
-        double[] v = x.length == width ? x : Arrays.copyOf(x, width); // shorter rows: padded with NaN below
-        for (int i = x.length; i < width; i++) v[i] = Double.NaN;
+        if (x.length != width) throw new IllegalArgumentException("expected " + width + " features, got " + x.length);
+        double[] v = x;
         int a = actions.indexOf(action), w = v.length;
         double raw = bias;
         for (Tree tree : trees) {

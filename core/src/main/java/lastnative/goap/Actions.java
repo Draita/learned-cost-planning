@@ -123,10 +123,12 @@ public final class Actions {
             s -> .1 + off * .3);
     }
 
-    /** A cheap, meaningless call (kind signalA or signalB): it changes nothing but costs a little; what it is worth the learner finds out from the hunt outcome. */
-    static Action<State> signal(String name, Tune tune) {
+    /** A cheap, meaningless call (kind signalA to signalF): it changes nothing but costs a little; what it is worth the learner finds out from the hunt outcome. */
+    static Action<State> signal(String name, Tune tune) { return signal(name, tune, tune.get("signalCost")); }
+
+    static Action<State> signal(String name, Tune tune, double cost) {
         return new Action<>(name, s -> !s.said() && !s.struck(),
-            s -> new State(s.at(), s.tick(), s.chance(), s.near(), s.hidden(), s.struck(), s.moved(), s.frozen(), s.holding(), true), s -> tune.get("signalCost"));
+            s -> new State(s.at(), s.tick(), s.chance(), s.near(), s.hidden(), s.struck(), s.moved(), s.frozen(), s.holding(), true), s -> cost);
     }
 
     /** Peek: stay at a watch spot (its hold time is kept by the executor). Only added alongside the peek goal. */

@@ -21,6 +21,8 @@ final class Player {
     /** Echoes the sword sweep of this tick's hit also hits (1 damage each; Arena applies it). */
     final List<Echo> sweep = new ArrayList<>();
     boolean sprint, moving, swung, dead, escaped;
+    /** Sneaking (a sneak-speed wish) or standing silent: the body makes no step sound. Reset every tick. */
+    boolean sneak;
     final Deque<Vec> way = new ArrayDeque<>();
     long hurtUntil = Long.MIN_VALUE, lastHurtAt = Long.MIN_VALUE / 4;
     double lastHurt;
@@ -100,7 +102,7 @@ final class Player {
 
     /** One tick of the policy; returns the Echo hit by a swing this tick (or null). */
     Echo tick(long t) {
-        swung = false; moving = false; sprint = false; hitDamage = -1; wx = wz = 0; jumpReq = false; sweep.clear();
+        swung = false; moving = false; sprint = false; sneak = false; hitDamage = -1; wx = wz = 0; jumpReq = false; sweep.clear();
         charge = Math.min(99, charge + 1);
         Vec before = pos;
         Echo hit = null;
@@ -179,7 +181,7 @@ final class Player {
             double d = Echo.flat(e.pos, pos);
             if (d > 64) continue;
             Vec to = new Vec(e.pos.x() - pos.x(), 0, e.pos.z() - pos.z()).norm();
-            boolean see = d <= (a.room.isDark(e.pos) ? 12 : 64) && lk.dot(to) >= .17 && a.room.visualClear(eye, e.body().eye());
+            boolean see = d <= (a.room.isDark(e.pos) ? 12 : 64) && lk.dot(to) >= Math.cos(Math.toRadians(a.c.playerCone)) && a.room.visualClear(eye, e.body().eye());
             if (see) vis.add(e);
             if (see || d < 8) { // hears footsteps within 8 blocks: direction only
                 near.add(e); nearest = Math.min(nearest, d);
@@ -290,7 +292,7 @@ final class Player {
     }
 
     /** Wish for this tick: terminal speed on the ground in blocks/tick (Phys accelerates towards it). */
-    void move(Vec dir, double speed) { wx = dir.x() * speed / 20; wz = dir.z() * speed / 20; }
+    void move(Vec dir, double speed) { sneak = speed <= a.c.playerSneak * 1.5; wx = dir.x() * speed / 20; wz = dir.z() * speed / 20; }
 
     /** Walk the A* path to the objective (the nest being raided), sprinting while stamina is above half. */
     private void advance(long t) {

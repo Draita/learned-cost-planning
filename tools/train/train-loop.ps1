@@ -20,13 +20,15 @@ param(
     [switch]$NoShowcase,              # showcase is ON by default: one fixed world (seed 4242, 1 round, same settings) per generation with that generation's model: gen-NN/showcase/replay (+ final/). Never feeds training or the gate
     [switch]$Showcase,                # kept for old command lines (now the default)
     [string]$ShowcaseSeeds = '4242',  # fixed showcase worlds, e.g. '4242,4243,4244': the first goes to showcase/, the others to showcase-<seed>/
-    [int]$Plateau = 0,                # stop after this many generations in a row without progress (new hunter model not adopted AND kill % not above the best + 1); 0 = off
+    [int]$Plateau = 0,                # stop once neither gate (hunter, and player with -Player) adopted a new model for this many generations in a row; -Generations then acts as a max (0 = no max); 0 = off
     [string]$RoundsSchedule = '',     # per-generation rounds, e.g. '6,12,18' (the last value repeats); overrides -Rounds
     [int]$Threads = 16,
     [long]$PlanNanos = 0,             # -Darena.planNanos (0 = Arena default, the mod's 8 ms); pin both for hosts that differ
     [long]$PlanBudget = -1,           # -Darena.planBudget (-1 = default 10 ms per tick, 0 = no shared budget)
     [double]$HalfLife = 1.5,          # generations until a row weighs half (older generations played against opponents that no longer exist)
     [switch]$BalanceWorlds,
+    [switch]$NoAdvantage,             # hunter labels are scored against the situation's baseline (trainer --advantage) unless this is set
+    [double]$KillWeight = 3.0,        # extra sample weight for hunter rows in the window before a kill (trainer --kill-weight)
     [string]$InitModel,
     [switch]$Player,                  # also train the Arena player's macro model (turns playerV2 on for the generation's worlds)
     [int]$League = 0,                 # with -Player: percent of worlds per generation that play a random older player model
@@ -39,7 +41,7 @@ param(
     [int]$Start = 0                   # resume a run at this generation: earlier gen-NN folders stay, the models in use are the last that passed in summary.csv
 )
 $ErrorActionPreference = 'Stop'
-if ($Generations -le 0 -and $Minutes -le 0) { throw 'give -Generations and/or -Minutes' }
+if ($Generations -le 0 -and $Minutes -le 0 -and $Plateau -le 0) { throw 'give -Generations and/or -Minutes' }
 $env:JAVA_HOME = 'C:/Program Files/Eclipse Adoptium/jdk-21.0.11.10-hotspot'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
@@ -143,6 +145,7 @@ for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $out = Join-Path $dir "model-$tag.json"
     $pyArgs = @($gens) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--folds', $HunterFolds)
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
+    if (-not $NoAdvantage) { $pyArgs += '--advantage' }; $pyArgs += @('--kill-weight', $KillWeight)
     if ($current) { $pyArgs += @('--prev', $current) }
     $q0 = Get-Date
     python tools/train/train_echo_catboost.py @pyArgs
@@ -172,10 +175,10 @@ for ($g = $Start; ($Generations -le 0 -or $g -lt $Generations); $g++) {
     $lastGen = ((Get-Date) - $p0).TotalMinutes
     if ($Player) { "  player model: gate $(if ($pm) { $pm.gate } else { '?' }) (exit $pcode), loot $([math]::Round($lootPct,1))%, escape $([math]::Round($escPct,1))%" }
     "generation ${g}: play $([math]::Round($play))s, train $([math]::Round($train))s, kill $([math]::Round($killPct,1))%, gate $(if ($m) { $m.gate } else { '?' }) (exit $code)"
-    # plateau: the data no longer buys a better hunter model and the pack no longer kills more
-    if ($code -eq 0 -or $killPct -gt $bestKill + 1) { $stale = 0 } else { $stale++ }
+    # plateau: no gate (hunter exit 0; player exit 0 with -Player) adopted a new model
+    if ($code -eq 0 -or ($Player -and $pcode -eq 0)) { $stale = 0 } else { $stale++ }
     $bestKill = [math]::Max($bestKill, $killPct)
-    if ($Plateau -gt 0 -and $stale -ge $Plateau) { "plateau: $stale generation(s) without a better model or more kills (best kill $([math]::Round($bestKill,1))%): stopping"; break }
+    if ($Plateau -gt 0 -and $stale -ge $Plateau) { "plateau: no new hunter$(if ($Player) { '/player' }) model for $stale generation(s) (gate exit $code$(if ($Player) { "/$pcode" }); best kill $([math]::Round($bestKill,1))%): stopping"; break }
 }
 
 if ($FinalRefit -and $g -gt 0) {
@@ -183,6 +186,7 @@ if ($FinalRefit -and $g -gt 0) {
     $out = Join-Path $dir 'model-final-refit.json'
     $pyArgs = @($all) + @('--out', $out, '--half-life', $HalfLife, '--threads', $Threads, '--refit')
     if ($BalanceWorlds) { $pyArgs += '--balance-worlds' }
+    if (-not $NoAdvantage) { $pyArgs += '--advantage' }; $pyArgs += @('--kill-weight', $KillWeight)
     if ($current) { $pyArgs += @('--prev', $current) }   # the refit must also beat the model in use (else a worse refit would ship)
     python tools/train/train_echo_catboost.py @pyArgs
     if ($LASTEXITCODE -eq 0) { $current = $out }

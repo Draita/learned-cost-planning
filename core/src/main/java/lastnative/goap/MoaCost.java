@@ -22,7 +22,7 @@ public final class MoaCost {
     static final int MIN = 20, REPLAY = 5000, WINDOW = 200, SEEN = 20_000;
 
     /** TIMEOUT: the attempt was still open when the round or hunt ended unresolved (no hit, no death): a stalemate, not a trained label here (the offline trainer weighs it). */
-    public enum Result { SUCCESS, FAILURE, RETREAT_CHOSEN, DIRECTOR_INTERRUPT, CANCELLED, CENSORED, TIMEOUT }
+    public enum Result { SUCCESS, FAILURE, RETREAT_CHOSEN, DIRECTOR_INTERRUPT, CANCELLED, CENSORED, TIMEOUT, ALT }
     /** Feature slot whose value is journaled as the row's "stall" (seconds since the pack last hurt the player); -1 = none. Set by HuntBrain.moaFor. */
     public int stallSlot = -1;
     /** OFF reads and writes nothing; COLD archives the journal and learns from empty; LEARN replays and learns; FREEZE replays and never writes. */
@@ -165,6 +165,30 @@ public final class MoaCost {
         return true;
     }
 
+    private long altRows = -1; // only the writer thread touches it
+    static final int ALT_ROWS = REPLAY;
+    /**
+     * An alternative the planner did not pick at a decision: one row with the executed attempt's id and tick, result ALT, written to <journal>-alt.csv
+     * only (own rotation: the file is cut to the newest segment .1 every ALT_ROWS rows). Never read or learned here: it is for the offline trainer, and
+     * keeping it out of the main journal keeps that file's 5000-row window as long as before.
+     */
+    public synchronized void alt(Attempt a, String configHash) {
+        if (log == null || !writable() || !actions.contains(a.kind()) || a.x().length != features) return;
+        long keep = seq;
+        Row r = row(a.actor(), a.target(), a.id(), a.tick(), a.kind(), a.x(), a.p(), a.propensity(), a.modelRev(), Result.ALT, a.tick(), null, configHash);
+        seq = keep;
+        Path file = log.resolveSibling(log.getFileName().toString().replaceFirst("[.]csv$", "") + "-alt.csv");
+        WRITER.execute(() -> {
+            try {
+                if (file.getParent() != null) Files.createDirectories(file.getParent());
+                if (altRows < 0) altRows = Files.isRegularFile(file) ? lines(file).size() : 0;
+                if (altRows >= ALT_ROWS) { Files.move(file, file.resolveSibling(file.getFileName() + ".1"), StandardCopyOption.REPLACE_EXISTING); altRows = 0; }
+                Files.writeString(file, r.json() + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                altRows++;
+            } catch (IOException e) { warn("alt journal write failed", e); }
+        });
+    }
+
     /** One death against target on an approach side (front, side, behind): journalled like any row, so it outlives the actor. */
     public synchronized void death(UUID target, String side) { event(target + "|" + side); }
 
@@ -232,6 +256,12 @@ public final class MoaCost {
         double usual = (b[1] + k * global) / (b[0] + k);
         double step = Math.min(1, Math.max(0, influence)) * w * (raw(a, x) - usual);
         return Math.max(.5, Math.min(1.5, 1 + step));
+    }
+
+    /** As factor(action, x), each pool action scored at its own vector (the advice only; without it the one-vector factor stands). */
+    public synchronized double factor(String action, double[] x, List<Map.Entry<String, double[]>> pool) {
+        if (advice != null && mode != Learning.OFF) return Math.max(.5, Math.min(1.5, advice.factor(action, x, pool) * kindRatio(actions.indexOf(action))));
+        return factor(action, x);
     }
 
     /** The action's own success rate over the overall rate, shrunk to 1 with few outcomes: the advice barely separates actions (its action AUC gain

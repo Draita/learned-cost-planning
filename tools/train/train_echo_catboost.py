@@ -6,14 +6,18 @@ GENERATION, oldest first, in the order given; a folder that holds gen-NN subfold
 Rows: JSON lines {kind, x, result, run, stall, ...}; result SUCCESS / FAILURE / TIMEOUT rows are used (censored, cancelled and death rows are not outcomes).
 Labels and weights (self-preservation vs stalemate): a death stays a full failure. An attempt still open when the round or hunt ended with no verdict is
 journaled TIMEOUT: label 0 like a failure but a weaker one. Per row, with S = 1 + stall_factor * min(stall_seconds, stall_cap) / 60 and stall_seconds =
-seconds since the pack last hurt this player at the attempt's start (row key "stall", else feature stall_seconds, else 0 for older journals):
+seconds since the pack last hurt this player at the attempt's start (row key "stall", else feature stall_seconds, else 0):
     SUCCESS  label 1, weight 1
     FAILURE  label 0, weight S           (a death = FAILURE, so a stalemate that lasts raises the price of every failed row, never a reason to idle)
     TIMEOUT  label 0, weight timeout_weight * S      (--timeout-weight 0.3, --stall-factor 0.1 per minute, --stall-cap 600 s => S is at most 2.0)
+Kill weight (--kill-weight, default 3, 1 = off): any row whose target died (journal death row) within --kill-window ticks after the attempt began weighs that much more.
+--advantage (off by default): train weight is also scaled by |y - b|, b = out-of-fold mean of the model over all actions at that row's x (did the action beat what the situation gives anyway);
+labels stay 0/1 and the held-out metrics stay on the plain success labels.
 The kill soft-credit (--long-horizon) applies to FAILURE rows only: a TIMEOUT never gets it (a stalemate that a later fight ended is still a stalemate for
 that attempt, and the credit would turn a non-event into a partial success). The credited copy of a FAILURE (label 1, weight g) carries no S.
-Features: HuntSchema (configs/schema/hunt_schema.json, written by lastnative.goap.HuntSchema): x padded with NaN to the schema width, then one 0/1
-column per action. Older, shorter rows are therefore still usable.
+Features: HuntSchema (configs/schema/hunt_schema.json, written by lastnative.goap.HuntSchema): x exactly the schema width, then one 0/1
+column per action. ALT rows (the alternatives passed over at a decision, in echo-moa-hunter-alt.csv next to the journal) are loaded when present
+and counted, but carry no label and are not trained on yet.
 Weights: recency = 0.5 ** ((last_generation - generation) / --half-life), --half-life default 3 generations; --balance-worlds additionally gives every
 world (one MoaCost instance: its "run" id) the same total weight, so one long world cannot dominate.
 Split: whole worlds are held out, chosen by a hash of the world key and --seed (stable across calls, so a later generation's model never trained on an
@@ -70,13 +74,18 @@ def expand(inputs, journal=JOURNAL):
     return gens
 
 
-def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weight=0.3, stall_factor=0.1, stall_cap=600.0, stall_idx=None):
+ALT_ROWS = [0]  # ALT rows seen (alternatives passed over; unlabelled)
+
+
+def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weight=0.3, stall_factor=0.1, stall_cap=600.0, stall_idx=None, kill_weight=3.0, kill_window=200):
     """Returns X (rows x width, NaN = unknown), action index, y, generation, world key, row weight factor.
     long_horizon > 0: a FAILURE whose target was killed (journal event "!target", same run) within long_horizon ticks of the
     attempt's start also counts as a partial success: a copy labelled 1 with weight g = 0.5^(dt / long_half), the failure keeping
     1 - g. Setups that pay off later than the 200-tick trial (herding, blocking, waiting out a camper) then score.
     TIMEOUT rows: label 0, weight timeout_weight, no kill credit. FAILURE and TIMEOUT weights are multiplied by
-    1 + stall_factor * min(stall_seconds, stall_cap) / 60 (stall_seconds from the row's "stall", else x[stall_idx], else 0)."""
+    1 + stall_factor * min(stall_seconds, stall_cap) / 60 (stall_seconds from the row's "stall", else x[stall_idx], else 0).
+    Kill weight: a row whose target was killed (journal death row "!target", same run) within kill_window ticks after the attempt started (the attempt led to
+    the death or ran in the final window before it), whatever its result, weighs kill_weight times more."""
     xs, acts, ys, gen_of, worlds, mult = [], [], [], [], [], []
     for g, files in enumerate(gens):
         # pass 1: every file of the generation (rotated .csv.1 included), so a kill and its attempts may sit in different files
@@ -97,6 +106,11 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
                         continue
                     rows.append(r)
             loaded.append((f, rows))
+            alt = f.with_name(f.name.replace('.csv', '-alt.csv', 1))  # alternatives passed over: loaded and counted, no label, not trained on
+            if alt.is_file():
+                with open(alt, encoding='utf-8', errors='replace') as fh:
+                    n_alt = sum(1 for line in fh if line.startswith('{') and '"ALT"' in line)
+                ALT_ROWS[0] += n_alt
         # pass 2: label rows
         for f, rows in loaded:
             if True:
@@ -104,10 +118,9 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
                     res = r.get('result')
                     if res not in ('SUCCESS', 'FAILURE', 'TIMEOUT') or r.get('kind') not in actions or not isinstance(r.get('x'), list):
                         continue
-                    if len(r['x']) > width:
+                    if len(r['x']) != width:
                         raise SystemExit(f'{f}: row has {len(r["x"])} features but the schema is {width} wide (schema file out of date with the journal writer?)')
                     x = [float('nan') if v is None else float(v) for v in r['x']]
-                    x += [float('nan')] * (width - len(x))
                     world = f'{g}|{r["run"]}' if r.get('run') else f'{g}|{f.parent}'
                     stall = r.get('stall')
                     if not isinstance(stall, (int, float)):
@@ -122,8 +135,15 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
                             late = 0.5 ** (min(dts) / long_half)
                     elif long_horizon > 0 and res == 'FAILURE' and isinstance(r.get('late'), (int, float)) and r['late'] > 0:
                         late = min(float(r['late']), 1.0)  # player attempts: PlayerGoap books its own late credit (loot/escape after); -1 = plain failure
+                    if kill_weight != 1 and r.get('target') and 'tick' in r and any(0 <= k - r['tick'] <= kill_window for k in kills.get((r.get('run'), r['target']), [])):
+                        s_mult *= kill_weight
+                        base_k = kill_weight
+                    else:
+                        base_k = 1.0
                     base = 1.0 if res == 'SUCCESS' else s_mult if res == 'FAILURE' else timeout_weight * s_mult
-                    for label, m in ((1 if res == 'SUCCESS' else 0, (1 - late) * base), (1, late)):
+                    if res == 'SUCCESS':
+                        base *= base_k
+                    for label, m in ((1 if res == 'SUCCESS' else 0, (1 - late) * base), (1, late * base_k)):
                         if m <= 0:
                             continue
                         xs.append(x)
@@ -134,6 +154,23 @@ def load_rows(gens, width, actions, long_horizon=0, long_half=600, timeout_weigh
                         mult.append(m)
     return (np.array(xs, dtype=np.float64).reshape(-1, width), np.array(acts, dtype=np.int64), np.array(ys, dtype=np.int64),
             np.array(gen_of, dtype=np.int64), np.array(worlds), np.array(mult, dtype=np.float64))
+
+
+def oof_baseline(X, x, acts, y, w, worlds, params, n_actions, seed, folds=4):
+    """The success rate of all actions in a row's situation: the mean over every action of the out-of-fold model's p at that row's x (folds split by world)."""
+    from catboost import CatBoostClassifier
+    keys = sorted(set(worlds), key=lambda k: hashlib.md5(f'{seed}|{k}'.encode()).hexdigest())
+    fold = {k: i % folds for i, k in enumerate(keys)}
+    fo = np.array([fold[k] for k in worlds])
+    b = np.full(len(y), float(np.average(y, weights=w)))
+    for f in range(min(folds, len(keys))):
+        tf, ff = fo != f, fo == f
+        if ff.sum() == 0 or len(set(y[tf])) < 2:
+            continue
+        m = CatBoostClassifier(**params).fit(X[tf], y[tf], sample_weight=w[tf])
+        xf = x[ff]
+        b[ff] = np.mean([m.predict_proba(design(xf, np.full(len(xf), a), n_actions))[:, 1] for a in range(n_actions)], axis=0)
+    return b
 
 
 def design(x, acts, n_actions):
@@ -211,6 +248,9 @@ def main():
                     'instead of one hashed world split; the exported model is then fit on all rows. Steadier than a few held-out worlds')
     ap.add_argument('--long-horizon', type=int, default=1200, help='ticks after an attempt in which a kill of its target still credits it in part (0 = off)')
     ap.add_argument('--long-half', type=float, default=600, help='ticks until that late credit halves')
+    ap.add_argument('--kill-weight', type=float, default=3.0, help='extra sample weight of hunter rows whose target (the player) died within --kill-window ticks of the attempt start (1 = off)')
+    ap.add_argument('--kill-window', type=int, default=200, help='ticks after an attempt starts in which a death of its target counts as led-to / final window')
+    ap.add_argument('--advantage', action='store_true', help='score actions against the situation baseline: train weight x |y - b|, b = out-of-fold mean over all actions at that x (default off; metrics stay on the plain success labels)')
     ap.add_argument('--timeout-weight', type=float, default=0.3, help='weight of a TIMEOUT row (attempt still open when the round/hunt ended unresolved; label 0)')
     ap.add_argument('--stall-factor', type=float, default=0.1, help='FAILURE/TIMEOUT weight x (1 + this * min(stall_seconds, cap) / 60): extra weight per minute since the pack last hurt the player')
     ap.add_argument('--stall-cap', type=float, default=600.0, help='stall seconds beyond which the stall multiplier stops growing')
@@ -232,7 +272,8 @@ def main():
         print(f'no {args.journal} journals found', file=sys.stderr)
         raise SystemExit(4)
     x, acts, y, gen, worlds, mult = load_rows(gens, len(names), actions, args.long_horizon, args.long_half,
-                                                  args.timeout_weight, args.stall_factor, args.stall_cap, names.index('stall_seconds') if 'stall_seconds' in names else None)
+                                                  args.timeout_weight, args.stall_factor, args.stall_cap, names.index('stall_seconds') if 'stall_seconds' in names else None, args.kill_weight, args.kill_window)
+    print(f'{ALT_ROWS[0]} ALT rows loaded (unlabelled, not trained on)')
     print(f'long-horizon credit: {int(((y == 1) & (mult < 1)).sum())} failures partly credited by a later kill; mean row weight factor {float(mult.mean()) if len(mult) else 0:.3f}')
     metrics = {'schema_version': schema['version'], 'generations': len(gens), 'rows': int(len(y)), 'gate': 'none'}
 
@@ -254,6 +295,14 @@ def main():
     X = design(x, acts, len(actions))
     params = dict(loss_function='Logloss', iterations=args.iterations, depth=args.depth, learning_rate=args.learning_rate,
                   l2_leaf_reg=args.l2, random_seed=args.seed, verbose=False, thread_count=args.threads)
+    wt = w  # training weights: w, or with --advantage w x |y - baseline| (did the action beat what the situation gives anyway)
+    if args.advantage:
+        if len(set(y)) < 2:
+            finish(4, 'too_little_data', 'advantage needs both classes')
+        base_s = oof_baseline(X, x, acts, y, w, worlds, params, len(actions), args.seed)
+        wt = w * np.maximum(np.abs(y - base_s), 0.05)
+        metrics['advantage'] = True
+        print(f'advantage: mean baseline {float(base_s.mean()):.3f}, mean |y - b| {float(np.abs(y - base_s).mean()):.3f}')
     if args.folds > 1:
         # every world of the latest generation is scored by a model that never saw it (nor, for --prev, did the previous model: it predates them)
         te = gen == last
@@ -269,7 +318,7 @@ def main():
             p_all[ff] = CatBoostClassifier(**params).fit(X[tf], y[tf], sample_weight=w[tf]).predict_proba(X[ff])[:, 1]
             base_all[ff] = np.average(y[tf], weights=w[tf])
             if args.ablation:
-                p_na_all[ff] = CatBoostClassifier(**params).fit(X[tf][:, :nf], y[tf], sample_weight=w[tf]).predict_proba(X[ff][:, :nf])[:, 1]
+                p_na_all[ff] = CatBoostClassifier(**params).fit(X[tf][:, :nf], y[tf], sample_weight=wt[tf]).predict_proba(X[ff][:, :nf])[:, 1]
         tr = ~te
         if len(set(y[te])) < 2 or len(lw) < 2:
             finish(4, 'too_little_data', 'the latest generation needs both classes and two worlds; collect more worlds')
@@ -286,9 +335,9 @@ def main():
         tr, te = ~held, held
         if len(set(y[tr])) < 2 or te.sum() == 0 or len(set(y[te])) < 2:
             finish(4, 'too_little_data', 'train split needs both classes and the held-out split needs both too; collect more worlds')
-        model = CatBoostClassifier(**params).fit(X[tr], y[tr], sample_weight=w[tr])
+        model = CatBoostClassifier(**params).fit(X[tr], y[tr], sample_weight=wt[tr])
         p = model.predict_proba(X[te])[:, 1]
-        p_na = CatBoostClassifier(**params).fit(X[tr][:, :len(names)], y[tr], sample_weight=w[tr]).predict_proba(X[te][:, :len(names)])[:, 1] if args.ablation else None
+        p_na = CatBoostClassifier(**params).fit(X[tr][:, :len(names)], y[tr], sample_weight=wt[tr]).predict_proba(X[te][:, :len(names)])[:, 1] if args.ablation else None
         base_rate = float(np.average(y[tr], weights=w[tr]))
         const_p = np.full(te.sum(), base_rate)
     ll = logloss(y[te], p, w[te])
@@ -321,7 +370,7 @@ def main():
     if prev_ll is not None and ll >= prev_ll:
         finish(3, 'kept_previous', 'gate: the model does not beat the previous model on held-out worlds; previous model kept')
 
-    final = model if model is not None and not args.refit else CatBoostClassifier(**params).fit(X, y, sample_weight=w)
+    final = model if model is not None and not args.refit else CatBoostClassifier(**params).fit(X, y, sample_weight=wt)
     tmp = Path(args.out).with_suffix('.tmp.json')
     final.save_model(str(tmp), format='json')
     doc = json.loads(tmp.read_text(encoding='utf-8'))

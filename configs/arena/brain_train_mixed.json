@@ -22,6 +22,10 @@
   "personality": "mixed",
   "gear": "config",
   "pLearn": true,
+  "tools": true,
+  "epsilon": 0.15,
+  "epsDecay": 1,
+  "pHitBack": false,
   "layout": "mixed",
   "layoutEachRound": true
  },

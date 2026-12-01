@@ -46,5 +46,21 @@
   "signal_b": {
     "subtitle": "subtitles.last_native.signal_b",
     "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 1.4 }]
+  },
+  "signal_c": {
+    "subtitle": "subtitles.last_native.signal_c",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 0.8 }]
+  },
+  "signal_d": {
+    "subtitle": "subtitles.last_native.signal_d",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 1.1 }]
+  },
+  "signal_e": {
+    "subtitle": "subtitles.last_native.signal_e",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 1.7 }]
+  },
+  "signal_f": {
+    "subtitle": "subtitles.last_native.signal_f",
+    "sounds": [{ "name": "minecraft:entity.generic.hurt", "type": "event", "pitch": 0.5 }]
   }
 }

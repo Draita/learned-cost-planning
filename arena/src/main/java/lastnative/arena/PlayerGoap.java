@@ -20,19 +20,19 @@ final class PlayerGoap {
     static final int L = 1, AL = 2, HL = 4, AE = 8, TS = 16, TC = 32, SU = 64, LO = 128, HF = 256, SF = 512;
     static final List<String> ACTS = List.of("go_loot", "grab_loot", "go_exit", "go_cover", "engage", "kite", "break_los", "eat_safe", "shelter", "run_away");
     static final List<String> MICRO = List.of("approach", "strafe_l", "strafe_r", "back", "swing", "crit", "shield");
-    static final int GO_LOOT = 0, GRAB = 1, GO_EXIT = 2, COVER = 3, ENGAGE = 4, KITE = 5, BREAK = 6, EAT = 7, SHELTER = 8, RUN = 9, MF = 8, UF = 10;
+    static final int GO_LOOT = 0, GRAB = 1, GO_EXIT = 2, COVER = 3, ENGAGE = 4, KITE = 5, BREAK = 6, EAT = 7, SHELTER = 8, RUN = 9, MF = 8, UF = 12;
     /** Slot of Learn.ACT (fight retreat sprint block eat) each macro action is counted in for the Arena round row. */
-    static final int[] BUCKET = {2, 2, 2, 1, 0, 1, 1, 4, 3, 1, 3, 3, 0, 1, 1, 3, 3};
+    static final int[] BUCKET = {2, 2, 2, 1, 0, 1, 1, 4, 3, 1, 3, 3, 0, 1, 1, 3, 3, 1};
     // ---- v2 (c.playerV2): slot 8 = dig (was shelter), pillar and barricade appended as planner actions; 4 extra planner facts (blocks left, standing on stone); 4 extra learner features ----
     static final List<String> ACTS2 = List.of("go_loot", "grab_loot", "go_exit", "go_cover", "engage", "kite", "break_los", "eat_safe", "dig", "run_away", "pillar", "barricade",
-        "shoot", "light_fire", "pearl", "fence", "door");
-    static final int PIL2 = 10, BARR2 = 11, MF2 = 28, BL2 = 1024, BL3 = 2048, BL4 = 4096, ST = 8192;
+        "shoot", "light_fire", "pearl", "fence", "door", "sneak_still");
+    static final int PIL2 = 10, BARR2 = 11, SNEAK2 = 17, MF2 = 50, BL2 = 1024, BL3 = 2048, BL4 = 4096, ST = 8192;
     /** Tools (ArenaConfig.tools, v2 only): slots 12-16 of ACTS2 = bow, flint and steel, ender pearl, place fences, place a door; planner facts: arrows left, fire uses left, pearl available, may place fences / doors.
      *  Never set with tools off, so those actions are never applicable then. */
     static final int SHOOT2 = 12, FIRE2 = 13, PEARL2 = 14, FENCE2 = 15, DOOR2 = 16, AR = 1 << 14, FU = 1 << 15, PE = 1 << 16, FN = 1 << 17;
     /** Learnable log-scales (v2): each hand-set number below is a prior x exp(theta); theta is learned per world (Brain.theta). */
     static final int TH_SU_LO = 0, TH_SU_SU = 1, TH_SU_TC = 2, TH_FI_TC = 3, TH_ESC = 4, TH_COST = 5 /* 12 actions */, TH_URG_RATE = 17, TH_URG_CAP = 18, TH_LOW_HP = 19, TH_SEAL_EAT = 20,
-        TH_HOLD = 21, TH_LEAVE = 22, TH_SPRINT_D = 23, TH_JUMP = 24, TH_STAM = 25, TH_MICRO = 26 /* 7 micro priors */, TH_ABORT = 33, TH_COST_X = 34 /* cost scales of the 5 tool actions */, TH_N = 39, TH_LEGACY = 34;
+        TH_HOLD = 21, TH_LEAVE = 22, TH_SPRINT_D = 23, TH_JUMP = 24, TH_STAM = 25, TH_MICRO = 26 /* 7 micro priors */, TH_ABORT = 33, TH_COST_X = 34 /* cost scales of the 5 tool actions and sneak_still */, TH_EXITW = 40 /* weight of the exit bearing in flee-cell scoring */, TH_N = 41, TH_LEGACY = 34;
     /** Cost scale index of planner action i. */
     static int thCost(int i) { return i < 12 ? TH_COST + i : TH_COST_X + i - 12; }
     static double[] pad(double[] c) { return c.length >= ACTS2.size() ? c : Arrays.copyOf(c, ACTS2.size()); }
@@ -51,6 +51,7 @@ final class PlayerGoap {
         l.add(act("pearl", TS | PE, 0, SF, gone, c[PEARL2]));
         l.add(act("fence", TS | FN, 0, SF, gone, c[FENCE2]));
         l.add(act("door", TS | FN, 0, SF, gone, c[DOOR2]));
+        l.add(act("sneak_still", TS, 0, SF, gone, c[SNEAK2]));
         return List.copyOf(l);
     }
 
@@ -131,7 +132,7 @@ final class PlayerGoap {
 
     static List<Goap.Action<Integer>> actions(double[] c) {
         int away = AL | AE, gone = TS | TC | SU | away;
-        return List.of(act("go_loot", L, AL | HL | TC, AL, AE, c[0]), act("grab_loot", AL, HL | TC, HL, 0, c[1]), act("go_exit", HL, AE | TC, AE, AL, c[2]),
+        return List.of(act("go_loot", L, AL | HL, AL, AE, c[0]), act("grab_loot", AL, HL, HL, 0, c[1]), act("go_exit", HL, AE, AE, AL, c[2]),
             act("go_cover", TS, TC, SF, gone, c[3]),
             new Goap.Action<>("engage", s -> (s & TS) != 0 && ((s & SU) == 0 || (s & LO) == 0), s -> (s & ~(TS | TC | SU)) | SF, s -> c[4]),
             act("kite", TC, SU, 0, TC, c[5]), act("break_los", TS, 0, SF, gone, c[6]), act("eat_safe", LO | HF, TC, 0, LO, c[7]),
@@ -217,6 +218,8 @@ final class PlayerGoap {
         /** v2 + -Darena.playerModel=<file>: the macro learner (moa, inherited) carries that CatBoost model with this world's live residual correction (advice() null = MoaCost as before). */
         final String modelName;
         private Path pjournal;
+        Path palt;
+        int altRows;
 
         Brain(ArenaConfig c) {
             this.c = c; mb = new double[acts(c).size()]; mn = new int[acts(c).size()]; rng = new Random(c.seed * 31 + 11); frozen = c.frozen;
@@ -236,7 +239,7 @@ final class PlayerGoap {
             modelName = adv == null ? "" : Path.of(pm).getFileName().toString();
             if (adv != null) { moa = PlayerSchema.carrier(adv); mod = new Mod(moa, null); }
             String pd = c.playerV2 ? System.getProperty("arena.playerDir") : null;
-            if (pd != null) pjournal = Path.of(pd, c.variant + "-" + c.seed, PlayerSchema.JOURNAL);
+            if (pd != null) { pjournal = Path.of(pd, c.variant + "-" + c.seed, PlayerSchema.JOURNAL); palt = pjournal.resolveSibling(PlayerSchema.ALT_JOURNAL); }
         }
 
         double eps() { return frozen || !c.pLearn ? 0 : Math.max(.03, c.epsilon * Math.pow(c.epsDecay, rounds)); }
@@ -297,6 +300,18 @@ final class PlayerGoap {
             } catch (IOException e) { /* a lost round only costs data points */ }
         }
 
+        /** Appends alternative rows to the alt journal, cut to the newest segment (.1) every ALT_MAX rows. */
+        void writeAlt(StringBuilder sb) {
+            if (palt == null || sb.isEmpty()) return;
+            try {
+                Files.createDirectories(palt.getParent());
+                if (altRows >= ALT_MAX && Files.exists(palt)) { Files.move(palt, palt.resolveSibling(palt.getFileName() + ".1"), StandardCopyOption.REPLACE_EXISTING); altRows = 0; }
+                Files.writeString(palt, sb, java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            } catch (IOException e) { /* a lost round only costs data points */ }
+        }
+
+        static final int ALT_MAX = 150_000;
+
         static MoaCost fit(List<Row> rows, List<String> names, int nf) {
             int n = rows.size(), cut = n * 4 / 5;
             if (n < 200) return null;
@@ -344,7 +359,7 @@ final class PlayerGoap {
     static float[] flt(double... x) { float[] f = new float[x.length]; for (int i = 0; i < f.length; i++) f[i] = (float) x[i]; return f; }
 
     // ---- one round ----
-    static final class Th { Echo e; Vec pos; long seen; boolean vis; }
+    static final class Th { Echo e; Vec pos; long seen; boolean vis, lastVis; double hp = 1; }
     record Dec(long t, int a, float[] x) {}
 
     final Player p;
@@ -375,10 +390,12 @@ final class PlayerGoap {
     boolean shWasBarr;
     long shDecideAt;
     Player.Sense sense;
+    /** Rings of the nearest-Echo distance (16 ticks) and own hp (128 ticks): closing speed and hp trend. */
+    final double[] ndH = new double[16], hpH = new double[128];
     long tick, lootTime, nextPlan, tLoot = -1, mAt, placeAt, burnAt, repathAt, forceUntil, evadeAt, holdUntil, digAt;
     int st, cur = -1, mAct, blocksLeft, placed, eatT, shMode = -1, shPhase, shBase, shN, forced = -1;
     boolean hasLoot, ended, flipped;
-    double nd = 99, dLoot, dExit, prevD = 99, dealtSum, takenSum;
+    double nd = 99, ndNow = 99, dLoot, dExit, prevD = 99, dealtSum, takenSum;
     Vec routeTo, evadeTo;
     long sideUntil; int side = 1, climbY = Integer.MIN_VALUE; // walk(): stuck recovery
     long climbAt; int climbFrom; // walk(): last tick the stuck-climb rose, and the height it had then
@@ -392,15 +409,18 @@ final class PlayerGoap {
     // by its own success test minus what it cost: value = (worked ? 1 : NOMISS) - LOSS_W x (health lost in the window, a death = 1); SUCCESS when value >= GOOD.
     // Round end adds long-horizon credit: a cheap failure followed by the loot / the escape within LONG ticks counts (late = .5^(dt / LONG_HALF)); a success
     // followed by the player's death within DIE_AFTER ticks does not. The live correction learns the immediate label, the journal the long-horizon one.
-    static final int TRIAL = 200, TRIAL_GAP = 100, LONG = 1200, LONG_HALF = 600, DIE_AFTER = 400, STALL = 40;
+    static final int EXPLORE_HOLD = 60, SWITCH_MIN = 30, TRIAL = 200, TRIAL_GAP = 100, LONG = 1200, LONG_HALF = 600, DIE_AFTER = 400, STALL = 40;
     static final double LOSS_W = 1.5, GOOD = .5, NOMISS = .1;
     static final class Att {
         final int a; final float[] x; final long t0; final double prop, d0; final int food0; final boolean explore;
-        double loss, dealt, healed, kills, value, late; boolean got, ok; long t1 = -1;
-        Att(int a, float[] x, long t0, double prop, boolean explore, double d0, int food0) { this.a = a; this.x = x; this.t0 = t0; this.prop = prop; this.explore = explore; this.d0 = d0; this.food0 = food0; }
+        double loss, dealt, healed, kills, value, late, nd0; boolean got, ok; long t1 = -1;
+        Att(int a, float[] x, long t0, double prop, boolean explore, double d0, int food0) { this.a = a; this.x = x; this.t0 = t0; this.prop = prop; this.explore = explore; this.d0 = d0; this.nd0 = d0; this.food0 = food0; }
     }
     final List<Att> open = new ArrayList<>(), closed = new ArrayList<>();
     final long[] triedAt = new long[ACTS2.size()];
+    /** (tick, macro) at every change of the running macro, and the explored macro being carried. */
+    final List<long[]> pathLog = new ArrayList<>();
+    long exploreUntil = -1; int exploreAct = -1;
 
     PlayerGoap(Player p) {
         this.p = p; a = p.a; c = a.c; br = brain(a);
@@ -413,10 +433,10 @@ final class PlayerGoap {
         v2 = c.playerV2;
         mixA = new int[acts(c).size()];
         Arrays.fill(triedAt, Long.MIN_VALUE / 2);
-        Arrays.fill(wt, 1.0);
+        Arrays.fill(wt, 1.0); Arrays.fill(ndH, 99); Arrays.fill(hpH, 1);
         if (v2) {
             if (learning) { eps = new double[TH_N]; for (int i = 0; i < (c.tools ? TH_N : TH_LEGACY); i++) eps[i] = br.rng.nextBoolean() ? c.pTuneSigma : -c.pTuneSigma; } // tool scales perturbed only with tools on (same random stream otherwise)
-            for (int i = 0; i < TH_N; i++) wt[i] = Math.exp(Math.max(-1, Math.min(1, br.theta[i] + (eps == null ? 0 : eps[i]))));
+            for (int i = 0; i < TH_N; i++) wt[i] = Math.exp(Math.max(-2, Math.min(2, br.theta[i] + (eps == null ? 0 : eps[i]))));
         }
     }
 
@@ -436,13 +456,17 @@ final class PlayerGoap {
     // ---------- perception ----------
     private void sense(long t) {
         sense = p.senseNow();
-        for (Echo e : sense.near()) { Th h = known.computeIfAbsent(e, k -> new Th()); h.e = e; h.pos = e.pos; h.seen = t; h.vis = sense.vis().contains(e); }
-        known.entrySet().removeIf(en -> en.getKey().hp <= 0 || t - en.getValue().seen > 240);
+        for (Echo e : sense.near()) { Th h = known.computeIfAbsent(e, k -> new Th()); h.e = e; h.pos = e.pos; h.seen = t; h.vis = h.lastVis = sense.vis().contains(e); if (h.vis) h.hp = e.hp01(); }
+        // an Echo is only known dead when it fell in sight; an unseen one stays remembered where it was last seen
+        known.entrySet().removeIf(en -> en.getKey().hp <= 0 && en.getValue().lastVis && t - en.getValue().seen <= 5 || t - en.getValue().seen > 240);
         active.clear();
         for (Th h : known.values()) { if (t - h.seen > 90) continue; if (h.seen != t) h.vis = false; active.add(h); }
         nd = 99;
         for (Th h : active) nd = Math.min(nd, Echo.flat(h.pos, p.pos));
+        ndNow = 99;
+        for (Th h : active) if (h.seen == t) ndNow = Math.min(ndNow, Echo.flat(h.pos, p.pos));
         dLoot = Echo.flat(p.pos, p.goal); dExit = Echo.flat(p.pos, exit());
+        ndH[(int) (t & 15)] = nd; hpH[(int) (t & 127)] = hp01();
     }
 
     /** Test hook: treat e as known now. */
@@ -454,7 +478,7 @@ final class PlayerGoap {
         return n >= 2 && Math.hypot(sx, sz) / n < .5;
     }
 
-    double hp01() { return (p.hp + p.absorb * .5) / a.c.playerHealth; }
+    double hp01() { return Math.min(1, (p.hp + p.absorb * .5) / a.c.playerHealth); }
 
     private int facts() {
         int s = L;
@@ -486,18 +510,125 @@ final class PlayerGoap {
 
     float[] macroX(long t) {
         int n10 = 0; for (Th h : active) if (Echo.flat(h.pos, p.pos) < 10) n10++;
-        if (v2) { // + in strike range, how recently a shelter / a barricade ended, recent damage: what the learner needs to pick engage / run itself
+        if (v2) { // + in strike range (fresh sightings only), how recently a shelter / a barricade ended, recent damage: what the learner needs to pick engage / run itself
             double rs = shEnd < 0 ? 0 : Math.max(0, 1 - (t - shEnd) / 60.0);
+            Th nr = nearestTh();
+            Vec ex = exit(), lt = p.goal;
+            double[] hr = heard(t);
+            boolean none = active.isEmpty();
             return flt(Math.min(nd, 40) / 20, hp01(), n10 / 3.0, dLoot / 80, dExit / 80, p.stamina / 100, hasLoot ? 1 : 0, a.room.isDark(p.pos) ? 1 : 0,
-                nd < 4.5 ? 1 : 0, rs, shWasBarr ? rs : 0, Math.min(1, p.recent), shMode >= 0 ? 1 : 0, shMode >= 0 ? blocksLeft / (double) Math.max(1, c.placeBlocks) : 0,
+                ndNow < 4.5 ? 1 : 0, rs, shWasBarr ? rs : 0, Math.min(1, p.recent), shMode >= 0 ? 1 : 0, shMode >= 0 ? blocksLeft / (double) Math.max(1, c.placeBlocks) : 0,
                 c.tools ? p.arrows / (double) Math.max(1, c.quiver) : 0, c.tools ? p.fires / (double) Math.max(1, c.fireUses) : 0, c.tools && p.pearls > 0 && !p.pearlFlying ? 1 : 0,
-                c.tools ? hazardDist() : 1, c.tools && fenced() ? 1 : 0,
-                // v3: own shelter state, what is known of the Echoes (count, freshness, spread) and of their rocks
+                c.tools ? hazardDist() : 1, c.tools ? fenceSides() : 0,
+                // own shelter state, what is known of the Echoes (count, freshness, spread) and of their rocks
                 shMode < 0 ? 0 : holding() ? 1 : .5, shMode < 0 ? 0 : Math.max(-1, Math.min(1, (p.pos.by() - shBase) / 4.0)), shMode < 0 ? 0 : Math.min(1, shHit),
                 shFailAt < 0 ? 0 : Math.max(0, 1 - (t - shFailAt) / 1200.0), Math.min(1, active.size() / 6.0), lastSeenAge(t), spread(), rockNear(),
-                rangedAt < 0 ? 0 : Math.max(0, 1 - (t - rangedAt) / 200.0));
+                rangedAt < 0 ? 0 : Math.max(0, 1 - (t - rangedAt) / 200.0),
+                // what a human reads off the scene: who sees me, how fast they close, calls heard, my hp trend, the clock, room to move, where they stand relative to the exit / the loot
+                sense == null ? 0 : Math.min(1, sense.vis().size() / 4.0), closing(t), hr[0], hr[1], hr[2], Math.max(-1, Math.min(1, hp01() - hpH[(int) ((t + 1) & 127)])),
+                Math.max(0, Math.min(1, 1 - (t - Math.max(0, t0)) / (double) c.roundTicks)), openDirs(), cosTo(nr, ex), cosTo(nr, lt), blocked(lt), blocked(ex),
+                nr == null ? 1 : nr.hp, hasLoot && tLoot >= 0 ? Math.min(1, (t - tLoot) / 1200.0) : 0, hiddenShare(), !none && ndNow >= 99 ? 1 : 0, none ? 1 : 0,
+                0, 0, 0, 0, 0); // per-action slots (xa)
         }
         return flt(Math.min(nd, 40) / 20, hp01(), n10 / 3.0, dLoot / 80, dExit / 80, p.stamina / 100, hasLoot ? 1 : 0, a.room.isDark(p.pos) ? 1 : 0);
+    }
+
+
+    // ---------- scene features ----------
+    static double segDist(Vec q, Vec a, Vec b) {
+        double ax = b.x() - a.x(), az = b.z() - a.z(), l2 = ax * ax + az * az, u = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((q.x() - a.x()) * ax + (q.z() - a.z()) * az) / l2));
+        return Math.hypot(q.x() - a.x() - u * ax, q.z() - a.z() - u * az);
+    }
+
+    /** Distance of the nearest known Echo to the straight way from me to `to`, scaled to 0..1 (1 = none within 12). */
+    private double blocked(Vec to) { double b = 12; if (to != null) for (Th h : active) b = Math.min(b, segDist(h.pos, p.pos, to)); return b / 12; }
+
+    /** Cosine between my bearing to the Echo and to `to` (0 = no Echo known): +1 = the Echo stands towards it. */
+    private double cosTo(Th h, Vec to) {
+        if (h == null || to == null) return 0;
+        double ex = h.pos.x() - p.pos.x(), ez = h.pos.z() - p.pos.z(), tx = to.x() - p.pos.x(), tz = to.z() - p.pos.z(), n = Math.hypot(ex, ez) * Math.hypot(tx, tz);
+        return n < 1e-6 ? 0 : (ex * tx + ez * tz) / n;
+    }
+
+    /** Closing speed of the nearest known Echo over the last 15 ticks, blocks/s / 8, -1..1 (+ = closing in). */
+    private double closing(long t) {
+        double o = ndH[(int) ((t + 1) & 15)];
+        return o >= 99 || nd >= 99 ? 0 : Math.max(-1, Math.min(1, (o - nd) / 15 * 20 / 8));
+    }
+
+    /** Echo calls the Arena already broadcast, heard within earshot (EchoBehaviour.HEARING) in the last 300 ticks: count / 4, youngest age / 300, nearest distance / HEARING. */
+    private double[] heard(long t) {
+        int n = 0; double age = 300, dist = lastnative.echo.EchoBehaviour.HEARING;
+        for (double[] k : a.calls) {
+            double ag = t - k[0], d = Math.hypot(k[1] - p.pos.x(), k[2] - p.pos.z());
+            if (ag < 0 || ag > 300 || d > lastnative.echo.EchoBehaviour.HEARING) continue;
+            n++; age = Math.min(age, ag); dist = Math.min(dist, d);
+        }
+        return new double[] {Math.min(1, n / 4.0), age / 300, dist / lastnative.echo.EchoBehaviour.HEARING};
+    }
+
+    /** Share of the 8 directions with a standable, climbable cell 3 blocks away. */
+    private double openDirs() {
+        int n = 0;
+        for (int k = 0; k < 8; k++) {
+            double x = p.pos.x() + Math.cos(k * Math.PI / 4) * 3, z = p.pos.z() + Math.sin(k * Math.PI / 4) * 3;
+            if (x < a.room.x0 + 1 || z < a.room.z0 + 1 || x > a.room.x0 + a.room.w - 1 || z > a.room.z0 + a.room.d - 1) continue;
+            Vec v = new Vec(x, a.room.gy(new Vec(x, 0, z)), z);
+            if (a.room.free(v) && !a.room.liquid(v.bx(), v.by(), v.bz()) && Math.abs(v.y() - p.pos.y()) <= 1.5) n++;
+        }
+        return n / 8.0;
+    }
+
+    /** Share of the (cell, known Echo) pairs among 8 cells 5 blocks round me that the Echo could not see. */
+    private double hiddenShare() {
+        if (active.isEmpty()) return 0;
+        int hid = 0, tot = 0;
+        for (int k = 0; k < 8; k++) {
+            double x = p.pos.x() + Math.cos(k * Math.PI / 4) * 5, z = p.pos.z() + Math.sin(k * Math.PI / 4) * 5;
+            Vec v = new Vec(x, a.room.gy(new Vec(x, 0, z)), z);
+            if (!a.room.free(v)) continue;
+            for (Th h : active) { tot++; if (!a.room.visualClear(h.pos.add(0, 1.6, 0), v.add(0, 1.6, 0))) hid++; }
+        }
+        return tot == 0 ? 0 : hid / (double) tot;
+    }
+
+    // ---------- per-action features: the same state seen through each macro's own destination ----------
+    private float[] xBase;
+    private final float[][] xAct = new float[ACTS2.size()][];
+    private final Vec[] cellAt = new Vec[ACTS2.size()];
+    private final boolean[] cellDone = new boolean[ACTS2.size()];
+
+    private void prepX(long t) { xBase = macroX(t); Arrays.fill(xAct, null); Arrays.fill(cellDone, false); }
+
+    /** Where macro i leads (the subject for fighting macros, my own cell for the ones that stay put). */
+    private Vec dest(int i) {
+        Vec d = switch (i) {
+            case GO_LOOT, GRAB -> p.goal;
+            case GO_EXIT -> exit();
+            case COVER, BREAK, RUN -> { if (!cellDone[i]) { cellAt[i] = pickCell(i, false); cellDone[i] = true; } yield cellAt[i]; }
+            case ENGAGE, KITE, SHOOT2, FIRE2, BARR2, FENCE2, DOOR2 -> { Th h = nearestTh(); yield h == null ? null : h.pos; }
+            case PEARL2 -> hasLoot ? exit() : p.goal;
+            default -> null;
+        };
+        return d == null ? p.pos : d;
+    }
+
+    /** The decision vector of macro i: the shared state plus its destination's distance, exposure, hiddenness, race (who gets there first) and blockage. */
+    float[] xa(int i) {
+        if (!v2) return xBase;
+        float[] x = xAct[i];
+        if (x != null) return x;
+        x = xBase.clone();
+        Vec d = dest(i);
+        double dist = Echo.flat(p.pos, d), hid = 1, race = 1;
+        if (!active.isEmpty()) {
+            int n = 0; double em = 1e9;
+            for (Th h : active) { if (!a.room.visualClear(h.pos.add(0, 1.6, 0), d.add(0, 1.6, 0))) n++; em = Math.min(em, Echo.flat(h.pos, d)); }
+            hid = n / (double) active.size(); race = Math.max(-1, Math.min(1, (em - dist) / 20));
+        }
+        int k = MF2 - 5;
+        x[k] = (float) Math.min(1, dist / 40); x[k + 1] = (float) Math.min(1, danger(p.pos, d, true) / 3); x[k + 2] = (float) hid; x[k + 3] = (float) race; x[k + 4] = (float) blocked(d);
+        return xAct[i] = x;
     }
 
     /** Ticks since the freshest sighting of a known Echo, scaled to 0..1 (1 = none known or 90+ ticks old). */
@@ -519,12 +650,12 @@ final class PlayerGoap {
 
     // ---------- planning ----------
     private double[] costs(int f, float[] x, double[] fac) {
-        double foes = 0; for (Th h : active) if (Echo.flat(h.pos, p.pos) < 14) foes += h.e.hp01();
+        double foes = 0; for (Th h : active) if (Echo.flat(h.pos, p.pos) < 14) foes += h.hp;
         double[] c0 = baseCosts(dLoot, dExit, foes, has(f, LO), blocksLeft, danger(p.pos, p.goal, false), danger(p.pos, exit(), false), a.c.lootTicks / 20.0);
         if (v2) { // shelter = three planner actions: priors in seconds, the closer the Echo the longer building takes (it arrives meanwhile)
             c0 = Arrays.copyOf(c0, ACTS2.size());
             c0[SHELTER] = 7 + .5 * Math.max(0, 12 - nd); c0[PIL2] = 7 + Math.max(0, 9 - nd); c0[BARR2] = 6;
-            c0[SHOOT2] = 3 + (p.arrows < 4 ? 2 : 0); c0[FIRE2] = 4; c0[PEARL2] = 5; c0[FENCE2] = 5; c0[DOOR2] = 5.5; // priors in seconds; the learner scales them
+            c0[SHOOT2] = 3 + (p.arrows < 4 ? 2 : 0); c0[FIRE2] = 4; c0[PEARL2] = 5; c0[FENCE2] = 5; c0[DOOR2] = 5.5; c0[SNEAK2] = 3; // priors in seconds; the learner scales them
         }
         for (int i = 0; i < c0.length; i++) {
             double m = i >= 12 ? 1 : mult[i < mult.length ? i : SHELTER];
@@ -540,8 +671,8 @@ final class PlayerGoap {
     private double[] factors(float[] x) {
         if (use.macro == null) return null;
         List<String> n = acts(c);
-        double[] xx = dbl(x), r = new double[n.size()];
-        for (int i = 0; i < r.length; i++) r[i] = use.macro.factor(n.get(i), xx);
+        double[] r = new double[n.size()];
+        for (int i = 0; i < r.length; i++) r[i] = use.macro.factor(n.get(i), dbl(xa(i)));
         return r;
     }
 
@@ -554,7 +685,8 @@ final class PlayerGoap {
 
     private void replan(long t, int f) {
         long a0 = System.nanoTime();
-        float[] x = macroX(t);
+        prepX(t);
+        float[] x = xBase;
         double[] fac = factors(x), cs = costs(f, x, fac), rk = v2 ? rank(fac) : null;
         PS[PS_ADV].addAndGet(System.nanoTime() - a0);
         double[] pr = prio(pers, f, c.escape, v2 ? wt : null);
@@ -564,17 +696,18 @@ final class PlayerGoap {
         var plan = v2 ? planDeep(f, pr, cs, c.pMaxSteps, beams(c.pBeam), c.pNodes, c.pPlanMs, rk) : plan(f, pr, cs);
         int pick = plan == null || plan.steps().isEmpty() ? (!hasLoot ? (has(f, AL) ? GRAB : GO_LOOT) : c.escape ? GO_EXIT : GRAB) : acts(c).indexOf(plan.steps().get(0).name());
         boolean explored = false; int nOk = 1;
-        if (learning && br.rng.nextDouble() < br.eps()) {
+        if (v2 && learning && t < exploreUntil && exploreAct >= 0 && actions2(cs).get(exploreAct).pre().test(f)) pick = exploreAct; // an explored macro is carried for EXPLORE_HOLD ticks so it can show what it does
+        else if (learning && br.rng.nextDouble() < br.eps()) {
             var acts = v2 ? actions2(cs) : actions(cs); List<Integer> ok = new ArrayList<>();
             for (int i = 0; i < acts.size(); i++) if (acts.get(i).pre().test(f) && !(!v2 && i == SHELTER && blocksLeft < 2)) ok.add(i);
-            if (!ok.isEmpty()) { pick = ok.get(br.rng.nextInt(ok.size())); explored = true; nOk = ok.size(); }
+            if (!ok.isEmpty()) { pick = ok.get(br.rng.nextInt(ok.size())); explored = true; nOk = ok.size(); if (v2) { exploreAct = pick; exploreUntil = t + EXPLORE_HOLD; } }
         }
         if (!v2 && c.pHitBack && nd < 4.5 && !(has(f, LO) && has(f, SU)) && !(shMode >= 0)) pick = ENGAGE; // hunters outrun a runner: in strike range, hit back
         if (!v2 && t < forceUntil && forced >= 0 && has(f, TS) && nd >= 4.5) pick = forced;
-        if (pick != cur) { cur = pick; eatT = 0; evadeTo = null; routeTo = null; p.way.clear(); p.bowT = 0; }
+        if (pick != cur) { if (v2 && learning) { if (cur >= 0) switched(t, cur); pathLog.add(new long[] {t, pick}); } cur = pick; eatT = 0; evadeTo = null; routeTo = null; p.way.clear(); p.bowT = 0; }
         mixA[pick]++; p.mix[BUCKET[pick]]++;
-        if (learning) { mDec.add(new Dec(t, pick, x)); br.mn[pick]++; br.mdec++; }
-        if (v2 && learning) begin(t, pick, x, explored ? br.eps() / nOk : 1 - br.eps() + br.eps() / Math.max(1, nOk), explored);
+        if (learning) { mDec.add(new Dec(t, pick, xa(pick))); br.mn[pick]++; br.mdec++; }
+        if (v2 && learning && begin(t, pick, xa(pick), explored ? br.eps() / nOk : 1 - br.eps() + br.eps() / Math.max(1, nOk), explored)) alt(t, pick, f);
         nextPlan = t + (has(f, TS) ? 10 : 20);
     }
 
@@ -582,11 +715,35 @@ final class PlayerGoap {
     static boolean shelterKind(int a) { return a == SHELTER || a == PIL2 || a == BARR2 || a == FENCE2 || a == DOOR2; }
 
     /** Opens an attempt for the macro just picked, unless one of that kind opened within TRIAL_GAP ticks. */
-    private void begin(long t, int a, float[] x, double prop, boolean explore) {
-        if (t - triedAt[a] < TRIAL_GAP) return;
+    private boolean begin(long t, int a, float[] x, double prop, boolean explore) {
+        if (t - triedAt[a] < TRIAL_GAP) return false;
         triedAt[a] = t;
         double d0 = a == GO_LOOT || a == GRAB ? dLoot : a == GO_EXIT ? dExit : nd;
-        open.add(new Att(a, x, t, prop, explore, d0, p.foods + p.apples));
+        Att o = new Att(a, x, t, prop, explore, d0, p.foods + p.apples);
+        o.nd0 = nd;
+        open.add(o);
+        return true;
+    }
+
+    /** The macro changed: an attempt of the old one is scored now when it ran SWITCH_MIN ticks, else dropped (too short to say anything). */
+    private void switched(long t, int old) {
+        if (shelterKind(old)) return;
+        for (Att o : List.copyOf(open)) if (o.a == old) { if (t - o.t0 >= SWITCH_MIN) close(o, t, false); else open.remove(o); }
+    }
+
+    /** The macros the planner did not pick at a logged decision (own state vector each), for the offline trainer only: echo-player-alt.csv, never read by the online learner. */
+    private void alt(long t, int pick, int f) {
+        if (br.palt == null) return;
+        var acts = actions2(new double[ACTS2.size()]);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < acts.size(); i++) {
+            if (i == pick || !acts.get(i).pre().test(f)) continue;
+            var j = lastnative.agent.AgentBrain.row(1, ACTS2.get(i), xa(i), false);
+            j.addProperty("result", "ALT"); j.addProperty("run", c.variant + "-" + c.seed); j.addProperty("round", br.rounds); j.addProperty("t", t - Math.max(0, t0)); j.addProperty("chosen", ACTS2.get(pick));
+            sb.append(j).append('\n');
+            br.altRows++;
+        }
+        br.writeAlt(sb);
     }
 
     /** Books this tick into every open attempt (health lost, damage dealt, healing, kills, its own success test) and scores those past their TRIAL. */
@@ -598,10 +755,11 @@ final class PlayerGoap {
                 case GO_LOOT -> dLoot < 4 || o.d0 - dLoot >= Math.min(15, o.d0 / 2); // arrived, or closed half the way (at most 15 blocks) in the window
                 case GRAB -> hasLoot;
                 case GO_EXIT -> p.escaped || hasLoot && dExit < 2.5 || o.d0 - dExit >= Math.min(15, o.d0 / 2);
-                case COVER, BREAK -> t - o.t0 >= 40 && sense.vis().isEmpty();
+                case COVER, BREAK -> o.nd0 < 14 && t - o.t0 >= 40 && sense.vis().isEmpty(); // a threat was known and is now out of sight
                 case ENGAGE, KITE, SHOOT2, FIRE2 -> o.dealt > 0 || o.kills > 0;
                 case EAT -> o.healed > 0 || p.foods + p.apples < o.food0;
-                case RUN, PEARL2 -> active.isEmpty() || nd >= o.d0 + 6;
+                case RUN, PEARL2 -> o.nd0 < 14 && (active.isEmpty() || nd >= o.d0 + 6);
+                case SNEAK2 -> o.nd0 < 14 && t - o.t0 >= 40 && nd >= o.d0 + 2; // the threat drifted away while I stood silent
                 default -> false; // shelters: scored at the end (no damage taken in the window)
             };
             if (t - o.t0 >= TRIAL) close(o, t, false);
@@ -611,7 +769,7 @@ final class PlayerGoap {
     /** Scores an attempt: fail = the shelter broke or stalled (no success whatever it got). The live correction learns the label at once. */
     private void close(Att o, long t, boolean fail) {
         if (!open.remove(o)) return;
-        boolean worked = !fail && (shelterKind(o.a) ? o.loss < .01 : o.got);
+        boolean worked = !fail && (shelterKind(o.a) ? o.loss < .01 && o.nd0 < 15 : o.got); // a shelter only counts when a hunter was close at the start
         o.value = (worked ? 1 : NOMISS) - LOSS_W * Math.min(1, o.loss);
         o.ok = o.value >= GOOD; o.t1 = t;
         closed.add(o);
@@ -714,6 +872,7 @@ final class PlayerGoap {
             case SHOOT2 -> { return shoot(t); }
             case FIRE2 -> { return lightFire(t); }
             case PEARL2 -> { return pearl(t); }
+            case SNEAK2 -> { return sneakStill(t); }
             default -> { }
         }
         return null;
@@ -878,8 +1037,13 @@ final class PlayerGoap {
 
     // ---------- run away / cover cells ----------
     /** Best reachable cell: far from ALL known Echoes, out of their sight, short way, not through them. mode COVER nearest hidden | BREAK hidden first | RUN far first. */
-    Vec pickCell(int mode) {
+    Vec pickCell(int mode) { return pickCell(mode, true); }
+
+    /** verify = check the way to the best candidates with A* (acting); false = best scored cell only (the per-action features). */
+    Vec pickCell(int mode, boolean verify) {
         if (active.isEmpty()) return null;
+        Vec obj = hasLoot ? exit() : p.goal;
+        double ox = obj == null ? 0 : obj.x() - p.pos.x(), oz = obj == null ? 0 : obj.z() - p.pos.z(), on = Math.hypot(ox, oz);
         double[] rs = mode == COVER ? new double[] {5, 9, 14} : new double[] {9, 15, 24};
         List<Object[]> cand = new ArrayList<>();
         for (int k = 0; k < 16; k++) for (double r : rs) {
@@ -891,10 +1055,12 @@ final class PlayerGoap {
             double dmin = 1e9, sum = 0, hid = 0;
             for (Th h : active) { double d = Echo.flat(h.pos, v); dmin = Math.min(dmin, d); sum += d; if (!a.room.visualClear(h.pos.add(0, 1.6, 0), v.add(0, 1.6, 0))) hid++; }
             hid /= active.size();
-            double score = dmin + .25 * sum / active.size() + (mode == RUN ? 8 : 12) * hid - (mode == COVER ? .9 : mode == BREAK ? .3 : .12) * r - 2 * danger(p.pos, v, true);
+            double score = dmin + .25 * sum / active.size() + (mode == RUN ? 8 : 12) * hid - (mode == COVER ? .9 : mode == BREAK ? .3 : .12) * r - 2 * danger(p.pos, v, true)
+                + (v2 && on > 1e-6 ? 3 * wt[TH_EXITW] * ((x - p.pos.x()) * ox + (z - p.pos.z()) * oz) / (Math.max(1e-6, Math.hypot(x - p.pos.x(), z - p.pos.z())) * on) : 0); // fleeing towards the exit / loot is worth a learned weight
             cand.add(new Object[] {score, v, r});
         }
         cand.sort(Comparator.comparingDouble(o -> -(double) o[0]));
+        if (!verify) return cand.isEmpty() ? null : (Vec) cand.get(0)[1];
         for (int i = 0; i < Math.min(3, cand.size()); i++) {
             Vec v = (Vec) cand.get(i)[1]; List<Vec> w = a.room.pathThrough(p.pos, v);
             if (!w.isEmpty() && polyLen(p.pos, w) < 2.2 * (double) cand.get(i)[2] + 4) return v;
@@ -952,7 +1118,9 @@ final class PlayerGoap {
         pr[6] = p.shieldOn && windup > 0 && d < reach + 1.5 ? 1 : p.shieldOn && n4 >= 2 ? .3 : 0;
         if (kite) { pr[3] *= 2.5; pr[0] *= .3; }
         if (v2) for (int i = 0; i < 7; i++) pr[i] *= wt[TH_MICRO + i];
-        float[] x = flt(d / 8, Math.toDegrees(Math.atan2(to.z(), to.x())) / 180, (prevD - d) * 2, windup, ch, p.stamina / 100, hp01(), n4 / 3.0, n8 / 4.0, behind ? 1 : 0);
+        Vec lf = new Vec(-to.z(), 0, to.x());
+        boolean wl = a.room.solid((int) Math.floor(p.pos.x() + lf.x() * 1.2), p.pos.by(), (int) Math.floor(p.pos.z() + lf.z() * 1.2)), wr = a.room.solid((int) Math.floor(p.pos.x() - lf.x() * 1.2), p.pos.by(), (int) Math.floor(p.pos.z() - lf.z() * 1.2));
+        float[] x = flt(d / 8, p.angleTo(tgt) / 180, (prevD - d) * 2, windup, ch, p.stamina / 100, hp01(), n4 / 3.0, n8 / 4.0, behind ? 1 : 0, wl ? 1 : 0, wr ? 1 : 0);
         if (use.micro != null && c.pMicro) { double[] xx = dbl(x); for (int i = 0; i < 7; i++) pr[i] *= use.micro.factor(MICRO.get(i), xx); }
         int pick = 0; for (int i = 1; i < 7; i++) if (pr[i] > pr[pick]) pick = i;
         if (learning && c.pMicro && br.rng.nextDouble() < br.eps()) { do pick = br.rng.nextInt(7); while (pick == 6 && !p.shieldOn); }
@@ -962,7 +1130,15 @@ final class PlayerGoap {
     }
 
     // ---------- tools: bow, flint and steel, ender pearl (planner actions; the world applies the physics) ----------
-    private Th nearestTh() { Th best = null; for (Th h : active) if (best == null || Echo.flat(h.pos, p.pos) < Echo.flat(best.pos, p.pos)) best = h; return best; }
+    Th nearestTh() { Th best = null; for (Th h : active) if (best == null || Echo.flat(h.pos, p.pos) < Echo.flat(best.pos, p.pos)) best = h; return best; }
+
+    /** Stand still and silent (the body makes no step sound), face the nearest known Echo and listen. */
+    private Echo sneakStill(long t) {
+        p.way.clear(); p.sneak = true;
+        Th h = nearestTh();
+        if (h != null) p.turn(new Vec(h.pos.x() - p.pos.x(), 0, h.pos.z() - p.pos.z()).norm());
+        return null;
+    }
 
     /** Bow: face the nearest seen Echo and draw (standing still); at full draw and on target the arrow flies (aim noise and arc are the world's). No target seen / no arrows = evade. */
     private Echo shoot(long t) {
@@ -1018,12 +1194,12 @@ final class PlayerGoap {
         return best / 10;
     }
 
-    /** Fence enclosure: a fence / gate within two cells on at least three of the four sides at body height. */
-    boolean fenced() {
+    /** Share of the four sides with a fence / gate within two cells at body height (1 = fully enclosed). */
+    double fenceSides() {
         int px = p.pos.bx(), py = p.pos.by(), pz = p.pos.bz(), n = 0;
         int[][] d = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] v : d) if (a.room.tall(px + v[0], py, pz + v[1]) || a.room.tall(px + 2 * v[0], py, pz + 2 * v[1])) n++;
-        return n >= 3;
+        return n / 4.0;
     }
 
     // ---------- eat ----------
@@ -1136,7 +1312,7 @@ final class PlayerGoap {
         if (rs[2] >= 1) {
             double z = (roundR - rs[0]) / (Math.sqrt(rs[1]) + 1e-6);
             z = Math.max(-3, Math.min(3, z));
-            for (int i = 0; i < TH_N; i++) br.theta[i] = Math.max(-1, Math.min(1, br.theta[i] + c.pTuneLr * z * eps[i] / c.pTuneSigma));
+            for (int i = 0; i < TH_N; i++) br.theta[i] = Math.max(-2, Math.min(2, br.theta[i] + c.pTuneLr * z * eps[i] / c.pTuneSigma));
         }
         double al = Math.max(.05, 1 / (rs[2] + 1)), d = roundR - rs[0];
         rs[0] += al * d; rs[1] = (1 - al) * (rs[1] + al * d * d); rs[2]++;
@@ -1153,9 +1329,11 @@ final class PlayerGoap {
             else open.remove(o);
         }
         long goal = p.escaped ? t : tLoot; // the escape happens at round end, the loot at tLoot
+        Set<Integer> path = new HashSet<>(); // macros that actually ran in the 400 ticks before the goal: only they share its credit
+        for (int k = 0; k < pathLog.size(); k++) { long s0 = pathLog.get(k)[0], e0 = k + 1 < pathLog.size() ? pathLog.get(k + 1)[0] : t; if (e0 >= goal - 400 && s0 <= goal) path.add((int) pathLog.get(k)[1]); }
         for (Att o : closed) {
             if (died && o.ok && t - o.t1 <= DIE_AFTER) o.late = -1;
-            else if (!o.ok && o.loss < .5 && goal > o.t0 && goal - o.t0 <= LONG && !(died && t - goal <= DIE_AFTER)) o.late = Math.pow(.5, (goal - o.t0) / (double) LONG_HALF);
+            else if (!o.ok && o.loss < .5 && path.contains(o.a) && goal > o.t0 && goal - o.t0 <= LONG && !(died && t - goal <= DIE_AFTER)) o.late = Math.pow(.5, (goal - o.t0) / (double) LONG_HALF);
         }
         br.attempts(closed, t0 < 0 ? 0 : t0);
         closed.clear();

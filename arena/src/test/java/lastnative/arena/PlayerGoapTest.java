@@ -42,7 +42,7 @@ class PlayerGoapTest {
 
     @Test void breaksLineOfSightWhenSurroundedAtLowHp() {
         int f = L | TS | TC | SU | LO;
-        for (String pers : PERS) assertEquals("break_los", steps(f, prio(pers, f, true), costs(true, 0)).get(0), pers);
+        for (String pers : PERS) { double[] cs = costs(true, 0); cs[GO_LOOT] += 20; cs[GO_EXIT] += 20; assertEquals("break_los", steps(f, prio(pers, f, true), cs).get(0), pers); } // the way to the loot runs through them (the danger term of baseCosts)
     }
 
     @Test void advantageRewardsTheLootReachingDecision() {

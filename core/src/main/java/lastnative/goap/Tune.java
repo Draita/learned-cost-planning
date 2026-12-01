@@ -18,8 +18,8 @@ public final class Tune {
         Map.entry("peekPriority", 80.0),
         // hunt outcome (HuntBrain.outcome): a hit scores hitValue, +flankBonus from behind or the side, +togetherBonus with an ally hit within 20 ticks, minus lossWeight x own health lost
         Map.entry("hitValue", 0.6), Map.entry("flankBonus", 0.2), Map.entry("togetherBonus", 0.2), Map.entry("lossWeight", 1.0),
-        // data collection and model use: both 0 keep the hunt behaviour identical to before
-        Map.entry("explore", 0.0), Map.entry("modelWeight", 0.0),
+        // explore: 5% of plans start with a random alternative first action (logged with its propensity); modelWeight 0 = the model does not touch the planner
+        Map.entry("explore", 0.05), Map.entry("modelWeight", 0.0),
         // MOA online learning for hunter, director and player bot: 1 on, 0 learns but changes nothing
         Map.entry("moaWeight", 1.0),
         // plans extended per decision: the best and up to beam-1 other candidates; 0 disables the extension
@@ -30,9 +30,9 @@ public final class Tune {
         Map.entry("packNudge", 0.0),
         // 1 = the side / chase-held / packmate / signal features are filled (0 = NaN, as before they existed; journal length is the same)
         Map.entry("feat", 1.0),
-        // signals A and B: meaningless sounds. signalCost = planner cost, signalCooldown ticks between two, signalExplore = chance a
-        // plan starts with one when none is chosen, signalRange = blocks a packmate hears it. 0 = off
-        Map.entry("signalOn", 1.0), Map.entry("signalCost", 0.05), Map.entry("signalCooldown", 200.0), Map.entry("signalExplore", 0.03), Map.entry("verbExplore", 0.1), Map.entry("signalRange", 48.0),
+        // signals A, B, C and D: meaningless sounds. signalCost = planner cost, signalCooldown ticks between two, signalExplore = chance a
+        // plan starts with one when none is chosen, signalRange = blocks a packmate hears it. 0 = off. replyCost = planner cost of a reply (E, F: sent to the caller of a call heard within 40 ticks), replyExplore = chance a possible reply is given at random
+        Map.entry("signalOn", 1.0), Map.entry("signalCost", 0.05), Map.entry("signalCooldown", 200.0), Map.entry("signalExplore", 0.03), Map.entry("verbExplore", 0.1), Map.entry("signalRange", 48.0), Map.entry("replyCost", 0.005), Map.entry("replyExplore", 0.05),
         // director orders: 1 on, 0 off (the bench compares); a guard waits at most guardMax ticks (10 minutes) at an exit with odds >= guardOdds
         Map.entry("strikeBoost", 1.3), Map.entry("orders", 1.0), Map.entry("guardMax", 12000.0), Map.entry("guardOdds", 0.3),
         // bot players' registration of the creature (bench and craftground prey): a field of noticeEdgeDeg (horizontal), delay = angle part

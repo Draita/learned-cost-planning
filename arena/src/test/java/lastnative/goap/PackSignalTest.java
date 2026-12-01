@@ -52,7 +52,7 @@ class PackSignalTest {
         var p = new HuntPlanner(world, config);
         p.chaseHeld = 1;
         p.mates = List.of(new HuntPlanner.Mate(new Vec(35.5, 1, 30.5), new Vec(41.5, 1, 30.5), 40));
-        p.heard = new double[] {12, 30, Double.NaN, Double.NaN};
+        p.heard[0] = 12; p.heard[1] = 30;
         var r = p.think(query(), hunt());
         assertNotNull(r.spots());
         double[] x = p.x("move/1/w");
@@ -63,7 +63,7 @@ class PackSignalTest {
         assertFalse(Double.isNaN(x[HuntPlanner.MSPOT]));
         assertEquals(12, x[HuntPlanner.SIGA]);
         assertEquals(30, x[HuntPlanner.SIGA + 1]);
-        assertTrue(Double.isNaN(x[HuntPlanner.SIGB]));
+        assertTrue(Double.isNaN(x[HuntPlanner.SIGA + 2]));
         Tune.set("feat", 0);
         p.think(query(), hunt());
         x = p.x("move/1/w");
@@ -95,7 +95,7 @@ class PackSignalTest {
     @Test void brainHandsOutOneSignalAndRemembersHearing() {
         var b = brain();
         assertEquals(0, b.takeSignal());
-        b.heardSignal(1, 20);
+        b.heardSignal(1, 20, null, null);
         assertEquals(0, b.takeSignal());
         assertEquals(.2, b.knob("signalCost") * 4, 1e-9);
     }

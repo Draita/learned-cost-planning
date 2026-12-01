@@ -435,8 +435,18 @@ final class Room implements WorldView {
         if (y <= Y0 || x <= x0 || z <= z0 || x >= x0 + w - 1 || z >= z0 + d - 1) return -1;
         return switch (t) { case STONE -> 7.5; case LOG, DOOR, FENCE, GATE, TRAP -> 3; case LEAVES -> .3; case GLASS -> .45; case LADDER -> .6; default -> -1; };
     }
+    /** Like the game's raw brightness: sky light 15 under open sky (a dark blob caps it at 4), under a roof it falls one a block from the nearest column open at that height; torches give 14 less the walk. */
     @Override public int light(int x, int y, int z) {
-        int i = x - x0, k = z - z0, l = i >= 0 && k >= 0 && i < w && k < d && dark[i * d + k] ? 4 : 15;
+        int i = x - x0, k = z - z0, l = 0;
+        if (i >= 0 && k >= 0 && i < w && k < d) {
+            if (y > roof[i * d + k]) l = dark[i * d + k] ? 4 : 15;
+            else for (int r = 1; r < 15 && l == 0; r++) { // ring scan: the nearest open column at this height
+                for (int dx = -r; dx <= r && l == 0; dx++) for (int dz = -r; dz <= r; dz += Math.abs(dx) == r ? 1 : 2 * r) {
+                    int ci = i + dx, ck = k + dz;
+                    if (ci >= 0 && ck >= 0 && ci < w && ck < d && y > roof[ci * d + ck]) { l = Math.max(0, (dark[ci * d + ck] ? 4 : 15) - Math.max(Math.abs(dx), Math.abs(dz))); break; }
+                }
+            }
+        }
         for (int[] t : torches) l = Math.max(l, 14 - Math.abs(t[0] - x) - Math.abs(t[1] - y) - Math.abs(t[2] - z));
         return l;
     }
@@ -444,7 +454,10 @@ final class Room implements WorldView {
     @Override public double absorb(int x, int y, int z) {
         return switch (at(x, y, z)) { case STONE -> .5; case LOG -> .4; case DOOR, FENCE, GATE, TRAP -> .3; case LEAVES -> .15; case GLASS -> .05; default -> 0; };
     }
-    @Override public double loudness(int x, int y, int z) { return 1; }
+    /** Footstep loudness of the block at the cell by the same categories as the game (acoustics.json loudBy: SOFT .3, LOOSE .5, HARD 1.2, WOOD .9, OTHER 1): wood for logs, doors, fences, gates, trapdoors and ladders, loose for leaves, else ordinary. */
+    @Override public double loudness(int x, int y, int z) {
+        return switch (at(x, y, z)) { case LOG, DOOR, DOOR_O, FENCE, GATE, GATE_O, TRAP, TRAP_O, LADDER -> .9; case LEAVES -> .5; default -> 1; };
+    }
     @Override public double ambient(Vec p) { return 0; }
     @Override public int sky(int x, int y, int z) {
         int i = x - x0, k = z - z0;

@@ -19,8 +19,10 @@ final class ArenaMetrics {
     long firstDeath = -1, lastDeath = -1, firstAttempt = -1, firstHit = -1, collTicks, oosPursue, oosGaveUp, oosReacq, oosGiveTicks; // aggression metrics (ticks relative to round start)
     /** HuntBrain replans (planTick == now) and the wall ns of the control call that ran them. */
     long brainPlans, brainPlanNs, brainCtlNs, fallDeaths;
-    /** Planner searches the wall clock cut short; signals given (A, B); hits within Arena.SIGNAL_WINDOW ticks of any signal. */
-    long brainTimedOut, brainOver, signalsA, signalsB, hitsAfterSignal;
+    /** Planner searches the wall clock cut short; signals given (A to F); hits within Arena.SIGNAL_WINDOW ticks of any signal. */
+    long brainTimedOut, brainOver, hitsAfterSignal;
+    /** Signals given per kind A..F. */
+    final long[] signals = new long[6];
     /** HuntPlanner.counters() summed over the round (deepening and search work). */
     final long[] deep = new long[9];
     /** Territory regroup requests sent; seconds the player stood in the territory with no Echo within 8 blocks. */
@@ -81,7 +83,7 @@ final class ArenaMetrics {
         r.put("over_8ms", brainOver);
         r.put("deep_plans", deep[0]); r.put("deep_full", deep[1]); r.put("deep_cut", deep[2]); r.put("deep_depth_sum", deep[8]);
         r.put("resumes", deep[3]); r.put("resume_finished", deep[4]); r.put("resume_ticks", deep[5]); r.put("resume_dropped", deep[6]); r.put("plan_children", deep[7]);
-        r.put("signals", signalsA + signalsB);
+        r.put("signals", java.util.Arrays.stream(signals).sum()); r.put("signals_by_kind", java.util.Arrays.toString(signals)); r.put("signal_calls", a.calls());
         r.put("hits_after_signal", hitsAfterSignal);
         r.put("brain_plan_ms", round(brainPlanNs / 1e6));
         r.put("replans", replans);

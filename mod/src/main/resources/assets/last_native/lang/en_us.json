@@ -11,5 +11,9 @@
   "subtitles.last_native.break_light": "Something strikes a block",
   "subtitles.last_native.break_heavy": "Something smashes a barrier",
   "subtitles.last_native.signal_a": "A low call",
-  "subtitles.last_native.signal_b": "A high call"
+  "subtitles.last_native.signal_b": "A high call",
+  "subtitles.last_native.signal_c": "A mid call",
+  "subtitles.last_native.signal_d": "A sharp call",
+  "subtitles.last_native.signal_e": "A short reply",
+  "subtitles.last_native.signal_f": "A low reply"
 }
