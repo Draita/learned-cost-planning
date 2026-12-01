@@ -131,14 +131,14 @@ Each pairing below plays the same 192 rounds (2 variants x 8 seeds x 12 rounds) 
 
 | Arm | Hunter | Player | Kill % | Loot % | Escape % | Showcase 4242 / 4243 / 4244 |
 |---|---|---|---:|---:|---:|---|
-| D | gen 0 | gen 0 | 35.9 | 34.4 | 17.2 | running |
+| D | gen 0 | gen 0 | 35.9 | 34.4 | 17.2 | dead / escaped / escaped |
 | A | gen 1 | gen 1 | 38.0 | 34.4 | 20.3 | dead / dead / dead |
 | B | gen 1 | final | 34.9 | 29.7 | 10.4 | dead / dead / dead |
 | C | final | final | 34.4 | 35.9 | 14.6 | dead / dead / timeout |
-| E | final | gen 0 | running | | | |
-| F | gen 0 | final | running | | | |
+| E | final | gen 0 | 34.9 | 37.5 | 19.8 | dead / dead / timeout |
+| F | gen 0 | final | 31.2 | 35.9 | 18.2 | dead / dead / dead |
 
-The final player does not beat the early hunters. Against the gen-1 hunter it dies about as often as the gen-1 player (34.9 vs 38.0 %, inside the noise) and escapes half as often (10.4 vs 20.3 %). Kill rates barely move across arms (34-38 %), so within one campaign the CatBoost models change the outcome less than the online learners do. [docs/player-audit.md](docs/player-audit.md) lists the player problems behind this. They are being fixed before the next run.
+Over 192 rounds, neither final model clearly beats its gen-0 opponent. The final hunter kills the gen-0 player 34.9 % of the time, against 35.9 % for the gen-0 hunter (arm E vs D). The final player is killed by the gen-0 hunter 31.2 % of the time, against 35.9 % for the gen-0 player (arm F vs D), which is about 1.3 standard errors. Against the gen-1 hunter the final player escapes half as often as the gen-1 player (10.4 vs 20.3 %). On the three showcase seeds the final hunter looks stronger: 2 kills and a timeout where the gen-0 hunter got 1 kill and 2 escapes. Kill rates barely move across arms (31-38 %), so within one campaign the CatBoost models change the outcome less than the online learners do. [docs/player-audit.md](docs/player-audit.md) lists the player problems behind this. They are being fixed before the next run.
 
 ### Spawn layouts
 
