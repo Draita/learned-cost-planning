@@ -70,6 +70,10 @@ Run `lcp15` starts from nothing: no CatBoost model, no player model and empty jo
 
 **Live replays:** every generation's showcase rounds on the same three seeds, playable in the browser: [replay index](https://raw.githack.com/Draita/learned-cost-planning/main/docs/replays/index.html) ([table on GitHub](docs/replays/README.md)).
 
+**Every generation at once.** Showcase seed 4242 played by each generation's models side by side, from gen 0 to the final model. Blue is the player, orange the Echoes. Each panel freezes on its outcome.
+
+<p align="center"><img src="docs/figures/fig4b_generations_4242.gif" width="860"></p>
+
 | Gen | Kill % | Loot % | Escape % | Hunter AUC | Hunter gate | Player AUC | Player gate | Hunter action gain | Player action gain |
 |---:|---:|---:|---:|---:|---|---:|---|---:|---:|
 | 0 | 23.4 | 52.1 | 33.3 | .790 | pass | .731 | pass | -.004 | .142 |
@@ -120,6 +124,21 @@ Run `lcp15` starts from nothing: no CatBoost model, no player model and empty jo
 
 ![Action-column ablation](docs/figures/fig10_action_ablation.png)
 <sub>Removing the action columns drops the player model's held-out AUC by about .15. The hunter model's barely moves (gain about .00-.01).</sub>
+
+### Cross-generation matches
+
+Each pairing below plays the same 192 rounds (2 variants x 8 seeds x 12 rounds) plus the three showcase seeds. Only the CatBoost models differ: every arm starts with empty journals, so the online learners begin from scratch. "Gen 0" means no model (online learner only), "gen 1" means the models gen 1 played with (hunter `model-00`, player `player-model-00`), and "final" means hunter `model-14` and player `player-model-12`. With 192 rounds the standard error on kill % is about 3.5 points.
+
+| Arm | Hunter | Player | Kill % | Loot % | Escape % | Showcase 4242 / 4243 / 4244 |
+|---|---|---|---:|---:|---:|---|
+| D | gen 0 | gen 0 | 35.9 | 34.4 | 17.2 | running |
+| A | gen 1 | gen 1 | 38.0 | 34.4 | 20.3 | dead / dead / dead |
+| B | gen 1 | final | 34.9 | 29.7 | 10.4 | dead / dead / dead |
+| C | final | final | 34.4 | 35.9 | 14.6 | dead / dead / timeout |
+| E | final | gen 0 | running | | | |
+| F | gen 0 | final | running | | | |
+
+The final player does not beat the early hunters. Against the gen-1 hunter it dies about as often as the gen-1 player (34.9 vs 38.0 %, inside the noise) and escapes half as often (10.4 vs 20.3 %). Kill rates barely move across arms (34-38 %), so within one campaign the CatBoost models change the outcome less than the online learners do. [docs/player-audit.md](docs/player-audit.md) lists the player problems behind this. They are being fixed before the next run.
 
 ### Spawn layouts
 
