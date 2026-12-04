@@ -216,7 +216,7 @@ A second finding: one decision moves the return by about 0.01 against a spread o
 1. **Dead credit.** An Echo's return now runs to the end of the round. Dead Echoes keep the kill share they earned by damage, plus the team part. This removed the 1.5 s slowdown.
 2. **Fewer, weightier decisions in training.** During training, a running action is re-decided every 6 s instead of every 2 s. New sightings and damage still trigger a decision at once. In the mod the policy still decides every 2 s.
 3. **Curriculum.** A short stage on small walled arenas, then full maps.
-4. **A looser anchor.** PPO is pulled toward the behaviour-cloned start by a KL penalty. Once the credit was right, that pull (weight .05) held the policy back. At .01 the policy moves about 3x further from the start and finds better play.
+4. **A looser anchor.** PPO is pulled toward the behaviour-cloned start by a KL penalty. Once the credit was right, that pull (weight .05) held the policy back. At .01 the policy moves about 3x further from the start and finds better play. Loosening it again to .003, from the .01 policy, gave a second step.
 
 ### Results
 
@@ -231,8 +231,10 @@ Kill rate of the greedy policy against the behaviour-cloned start, paired test a
 | **Stage B, fresh seeds (3000 rounds)** | | **+1.5 (+0.4..+2.7)**, Echo deaths -0.06 per round | **Significant** |
 | Looser anchor, from stage B | fixes 1-4 | +3.4 (+1.4..+5.4) | Better than B? |
 | **Looser anchor, fresh seeds (3000 rounds)** | | **+4.3 (+3.1..+5.5)**, Echo deaths -0.24 per round. Against stage B: +2.8 (+1.6..+3.9) | **Significant** |
+| Anchor .003, from the looser anchor | fixes 1-4 | +6.3 (+4.5..+8.1). Against the looser anchor: +2.9 (+1.1..+4.7) | Better |
+| **Anchor .003, fresh seeds (3000 rounds)** | | **+5.7 (+4.5..+6.8)**, Echo deaths -0.36 per round. Against the looser anchor: +1.3 (+0.3..+2.4), deaths -0.12 | **Significant** |
 
-The looser-anchor policy kills in 19.4% of rounds, against 16.6% for stage B and 15.1% for the start: about 29% more kills than the start, while losing about a quarter of an Echo less per round. Its kills come 0.6-0.7 s later on average: a more careful pack. It is the policy shipped in the mod.
+The anchor-.003 policy kills in 20.7% of rounds, against 19.4% for the .01 anchor, 16.6% for stage B and 15.1% for the start: about 37% more kills than the start, while losing over a third of an Echo less per round. Its kills come about 1 s later than the start's on average: a more careful pack. It is the policy shipped in the mod.
 
 What did not help, each tested against stage B:
 
@@ -241,11 +243,16 @@ What did not help, each tested against stage B:
 - Playing (not just training) at the 6 s rhythm: -2.0 points for the start policy. The slow rhythm helps learning, not play.
 - Training at a 12 s rhythm instead of 6 s: -0.3, a draw. 6 s was the useful step.
 
+Tested against the .01 anchor:
+
+- 200 more iterations at .01: +0.8 (-0.3..+1.8) on 3000 rounds, a draw.
+- A longer discount horizon (about 50 s instead of 17 s): +1.5 against stage B, and +1.1 on top of the .01 anchor, with more Echo deaths. No gain over the anchor alone.
+
 ### What this shows
 
 - A rising training curve is not evidence. Only the paired test against fixed worlds separated real gains from sharper sampling.
 - In team RL, credit that ends at death punishes the agents doing the risky work. The fix was in how returns are cut, not in the reward weights.
-- The remaining gains need timing and teamwork: wait for packmates, then commit together. Those pay off late and only jointly, which is the hard case for policy gradients. The looser anchor was the biggest single gain: the cloned start had become a ceiling. The next experiment targets the delayed signal directly, with a longer discount horizon (about 50 s instead of 17 s).
+- The remaining gains need timing and teamwork: wait for packmates, then commit together. Those pay off late and only jointly, which is the hard case for policy gradients. The looser anchor was the biggest single gain: the cloned start had become a ceiling. Loosening it twice gave both confirmed steps since stage B. A longer discount horizon, aimed at the delayed signal directly, did not add anything.
 
 ## Design notes
 

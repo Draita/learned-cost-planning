@@ -120,3 +120,47 @@ kl_bc drifts to ~.28 (vs ~.08 at kl .05): the policy moves well away from BC.
 - vs start: it 100 +3.0 (CI +1.3..+4.8); it 200 **+3.4 (CI +1.4..+5.4)**, deaths -.19 (CI -.29..-.09).
 Best so far: more kills, fewer deaths, but slower kills (a more careful pack). Confirmation on 3000 fresh rounds (seed 910000) queued in `runs/confirm2/`.
 - **kl01 confirmed (3000 paired rounds, seed 910000):** kill **.194** vs B .166 vs start .151. vs B **+2.8 pts (CI +1.6..+3.9)**, deaths -.18 (CI -.23..-.12), ttk +0.74 s (CI +.30..+1.19). vs start **+4.3 (CI +3.1..+5.5)**, deaths -.24, hits +1.2. New best, installed in the mod jar (`build/kl01.json`). The BC anchor at .05 was holding the policy back once the credit fix was in.
+
+## g999: longer discount horizon (gamma .999 per tick, ~50 s) from stage B, kl .05
+
+200 iterations resumed from B. Paired 1000-round yardstick, seed 900000:
+
+| Iteration | vs start (kill pts, 95% range) | vs B | ttk vs B |
+|---|---|---|---|
+| 649 | +1.7 (-0.1..+3.6) | +0.0 (-1.8..+1.9) | +0.4 s |
+| 749 | +3.2 (+1.4..+5.0) | +1.5 (-0.2..+3.3) | +1.1 s (significant) |
+
+About the same as the looser anchor at the same point (kl01 it 200: +3.4 vs start, +1.7 vs B), so not a new best. Same pattern as kl01: more kills, slower kills, fewer deaths. Next: gamma .999 on top of kl01 (kl .01), after kl01b.
+
+## kl01b: looser anchor, 200 more iterations (kl .01, resumed from kl01)
+
+Paired 1000-round yardstick, seed 900000:
+
+| Iteration | vs start | vs kl01 | ttk vs kl01 | deaths vs start |
+|---|---|---|---|---|
+| 849 | +4.0 (+2.0..+6.0) | +0.6 (-1.2..+2.3) | -0.5 s | -0.14 (significant) |
+| 949 | +4.6 (+2.6..+6.6) | +1.2 (-0.5..+2.9) | -0.4 s | -0.12 (significant) |
+
+Still rising, and kills got a little faster again, but not yet significant against kl01. Queued a 3000-round confirmation (seed 910000) after kg999 (gamma .999 on the kl01 base).
+
+## kg999: gamma .999 on the kl01 base (kl .01), 200 iterations
+
+| Iteration | vs start | vs kl01 | deaths vs kl01 |
+|---|---|---|---|
+| 849 | +4.5 (+2.5..+6.5) | +1.1 (-0.6..+2.8) | -0.04 |
+| 949 | +4.5 (+2.6..+6.4) | +1.1 (-0.6..+2.8) | +0.10 (significant, worse) |
+
+Same kill gain as kl01b (plain continuation, +1.2) and more Echo deaths at the end, so the longer horizon adds nothing on top of the looser anchor. Dropped. kl01b's 3000-round confirmation runs next.
+
+### kl01b confirmation (3000 rounds, seed 910000)
+
+Kill .202 vs kl01 .194: +0.8 (-0.3..+1.8), not significant. Hits +0.6 (significant), deaths and ttk unchanged. vs start: +5.1 (+3.9..+6.3). More iterations at kl .01 plateau too; kl01 stays in the mod. Next single change: an even looser anchor, kl .003, resumed from kl01.
+
+## kl003: anchor .003, resumed from kl01, 200 iterations
+
+| Iteration | vs start | vs kl01 | deaths vs kl01 | ttk vs kl01 |
+|---|---|---|---|---|
+| 849 | +4.9 (+3.0..+6.8) | +1.5 (-0.3..+3.2) | -0.08 | +0.4 s |
+| 949 | +6.3 (+4.5..+8.1) | **+2.9 (+1.1..+4.7)** | **-0.18 (significant)** | -0.3 s |
+
+First run since kl01 to beat it on the 1000-round yardstick, with fewer deaths and no slowdown. 3000-round confirmation (seed 910000) running.
