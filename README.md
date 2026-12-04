@@ -175,6 +175,74 @@ No difference reaches significance at 192 rounds. Telling a 5-point effect apart
 
 An earlier, looser frozen test on `lcp15` kept the player's model fixed but left it learning online (ε .15). There, the final model plus journals beat the model alone by +10.4 kill points [+0.5, +19.8], and the journals alone did not help (−4.2). The hunter's gains therefore come from the model and the online journals together, not from either alone.
 
+## Deep RL hunter: why PPO would not learn, and what fixed it
+
+Next to the learned-cost planner, the hunter also has a neural policy trained with PPO (multi-agent, one shared network per Echo, centralised critic). The network starts from behaviour cloning and is then trained by reinforcement learning in a GPU simulator. The trained weights run in Java inside the mod, with the same inputs and action list. This section is a summary of a debugging log: [`docs/ppo-no-learning-audit.md`](docs/ppo-no-learning-audit.md).
+
+### Setup
+
+| | |
+|---|---|
+| Simulator | The Arena ported to JAX: 512 worlds stepped in parallel on one GPU, 128 steps per batch, about 10M game steps per 150 training iterations |
+| Policy | MLP over the Echo's situation and its offered actions (move, chase, attack, flank, hold, signal, throw, break, ...). Starts from behaviour cloning |
+| Reward | Kill (worth more when fast), damage dealt, small death and time costs, escape penalty. Split per Echo by damage share plus a team part |
+| Test | The greedy policy on 1000 rounds over 8 fixed maps at the mod's 20 Hz. The same worlds and random draws for both arms (paired), so each comparison has a bootstrap 95% range |
+
+The training curve is not the test. Sampled kill rate during training can rise just because the policy becomes more decisive. Every claim below comes from the paired greedy test.
+
+### Symptom
+
+After the first PPO runs, the training kill rate rose while the paired test stayed flat (+0.5 kill points, range -1.2..+2.2). Some runs got worse: Echoes were about 1.5 s slower to kill, a significant change. PPO was running and stable, but the hunter was not getting better.
+
+### Diagnosis
+
+Each hypothesis got its own experiment.
+
+| Hypothesis | Experiment | Verdict |
+|---|---|---|
+| The scripted executor caps kills, so the network has no control | Replay the test worlds with actions overridden. Random actions: 0 kills (vs .14) | **Ruled out.** The network decides whether kills happen |
+| Bug in the PPO maths | Trace obs → logits → sampling → reward → GAE → loss, plus unit tests | No bug in the update itself (one bootstrap edge case fixed) |
+| The inputs carry no signal | Zero or shuffle input groups and count changed decisions | **Ruled out.** 16-23% of decisions flip |
+| The policy has room to improve | "Chase whenever chase is offered, random otherwise" | **Equals the trained policy** (.140 vs .136, 1000 rounds). All its kills come from one choice, and the other 79% of decisions are worth no more than random |
+| More sight means more kills | Give every Echo full sight of the player | **Kills drop** (.048 vs .14). Echoes chase one by one and die. Timing matters, not perception |
+| The learning signal is misattributed | Credit analysis on rollouts: who is alive and who is credited at each kill | **Confirmed.** Half the Echo slots are already dead at kill time |
+
+The last row was the real problem. The return of an Echo ended at its death. An Echo that chased, did damage and died before a packmate landed the kill got only the death cost. An Echo that hung back got a share of the kill. The learner was taught that chasing loses reward, and PPO pushed chase down from 65% to 54-58% when offered, the one move that kills. Nothing crashed. It just quietly did not improve.
+
+A second finding: one decision moves the return by about 0.01 against a spread of about 0.3, because Echoes decide every 2 s and chase is offered again half a second later. Each choice is almost free, so the gradient has little to work with.
+
+### Fixes
+
+1. **Dead credit.** An Echo's return now runs to the end of the round. Dead Echoes keep the kill share they earned by damage, plus the team part. This removed the 1.5 s slowdown.
+2. **Fewer, weightier decisions in training.** During training, a running action is re-decided every 6 s instead of every 2 s. New sightings and damage still trigger a decision at once. In the mod the policy still decides every 2 s.
+3. **Curriculum.** A short stage on small walled arenas, then full maps.
+
+### Results
+
+Kill rate of the greedy policy against the behaviour-cloned start, paired test at 20 Hz:
+
+| Run | Training change | Kill points vs start (95% range) | Verdict |
+|---|---|---|---|
+| Plain PPO | | +0.5 (-1.2..+2.2), 1.5 s slower to kill | No gain |
+| Dead credit, 300 iterations | fix 1 | +0.1 (-1.7..+1.9) | Draw, slowdown gone |
+| Stage A: small arenas | fixes 1-3 | +0.2 (-1.4..+1.8) | Draw |
+| **Stage B: full maps** | fixes 1-3 | +1.7 (-0.1..+3.4) | Borderline |
+| **Stage B, fresh seeds (3000 rounds)** | | **+1.5 (+0.4..+2.7)**, Echo deaths -0.06 per round | **Significant** |
+
+Stage B kills in 16.6% of rounds against 15.1% for the start, about 10% more kills, while losing fewer Echoes. It is the policy shipped in the mod.
+
+What did not help, each tested against stage B:
+
+- A reward for a fresh sighting of the player: +0.3 / -0.9 points, a draw.
+- 200 more iterations with nothing changed: -0.2 / +0.3, a draw. More training alone has plateaued.
+- Playing (not just training) at the 6 s rhythm: -2.0 points for the start policy. The slow rhythm helps learning, not play.
+
+### What this shows
+
+- A rising training curve is not evidence. Only the paired test against fixed worlds separated real gains from sharper sampling.
+- In team RL, credit that ends at death punishes the agents doing the risky work. The fix was in how returns are cut, not in the reward weights.
+- The remaining gains need timing and teamwork: wait for packmates, then commit together. Those pay off late and only jointly, which is the hard case for policy gradients. The next experiments target that signal: an even slower training rhythm and a looser pull back toward the cloned start.
+
 ## Design notes
 
 - **Labels.** Hunter actions are labelled by their own outcome: the step worked or it failed. Player decisions are labelled by a short-horizon return against a per-world value estimate, because the raw round outcome mostly encodes who won the round. Trained on raw outcomes, the player model scores below a constant guess on held-out worlds (AUC .483).
@@ -239,7 +307,7 @@ In game (operator): `/echo summon`, `/echo hunt`, `/echo start`, `/echo stop`, `
 - `configs/`: `arena/*.json` experiment configs, `schema/*.json` CatBoost feature schemas.
 - `tools/`: `train/` (CatBoost trainer, train loop), `eval/` (aggregation, curves, comparisons), `figures/`, `release/`, plus `craftground/`, `learn/`, `replay/`, `research/`.
 - `libs/`: the author's PlayerPredictor jar.
-- `docs/`: `architecture.md` and the figures.
+- `docs/`: `architecture.md`, the figures, and `ppo-no-learning-audit.md` (the deep-RL debugging log).
 
 Every experiment is a config file plus one command, results go to `build/`, and figures are regenerated from results.
 
