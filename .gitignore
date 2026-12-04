@@ -8,3 +8,9 @@ catboost_info/
 run/
 out/
 __pycache__/
+
+# JAX Arena: run outputs and dumps (only a few weights are tracked, force-added)
+jax_arena/runs/
+jax_arena/logs/
+jax_arena/hlo.txt
+.pytest_cache/

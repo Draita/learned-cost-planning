@@ -177,7 +177,7 @@ An earlier, looser frozen test on `lcp15` kept the player's model fixed but left
 
 ## Deep RL hunter: why PPO would not learn, and what fixed it
 
-Next to the learned-cost planner, the hunter also has a neural policy trained with PPO (multi-agent, one shared network per Echo, centralised critic). The network starts from behaviour cloning and is then trained by reinforcement learning in a GPU simulator. The trained weights run in Java inside the mod, with the same inputs and action list. This section is a summary of a debugging log: [`docs/ppo-no-learning-audit.md`](docs/ppo-no-learning-audit.md).
+Next to the learned-cost planner, the hunter also has a neural policy trained with PPO (multi-agent, one shared network per Echo, centralised critic). The network starts from behaviour cloning and is then trained by reinforcement learning in a GPU simulator. The trained weights run in Java inside the mod, with the same inputs and action list. The simulator and trainer are in [`jax_arena/`](jax_arena/). This section is a summary of a debugging log: [`docs/ppo-no-learning-audit.md`](docs/ppo-no-learning-audit.md).
 
 ### Setup
 
@@ -307,6 +307,7 @@ In game (operator): `/echo summon`, `/echo hunt`, `/echo start`, `/echo stop`, `
 - `configs/`: `arena/*.json` experiment configs, `schema/*.json` CatBoost feature schemas.
 - `tools/`: `train/` (CatBoost trainer, train loop), `eval/` (aggregation, curves, comparisons), `figures/`, `release/`, plus `craftground/`, `learn/`, `replay/`, `research/`.
 - `libs/`: the author's PlayerPredictor jar.
+- `jax_arena/`: the JAX GPU port of the Arena and the PPO trainer for the neural hunter (see its README).
 - `docs/`: `architecture.md`, the figures, and `ppo-no-learning-audit.md` (the deep-RL debugging log).
 
 Every experiment is a config file plus one command, results go to `build/`, and figures are regenerated from results.
