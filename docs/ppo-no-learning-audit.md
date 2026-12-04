@@ -109,3 +109,14 @@ One decision moves the return ~.01 against sd ~.3, because decisions come every 
 
 ## bl: B trained 200 more iters, nothing changed (control)
 vs B: it 100 kill -0.2 (CI -2.0..+1.6), it 200 +0.3 (CI -1.5..+2.2). vs start +1.5 / +2.0. **Plateau: more iterations alone add nothing at kl .05.** Next single changes: decide even less often in training (`runs/r240`, replan 240), then a weaker BC anchor (kl .01).
+
+## r240: train at a 12 s re-decide interval (resume B, 200 iters)
+vs B: it 100 kill -0.4 (CI -2.1..+1.3), it 200 -0.3 (CI -2.0..+1.4); deaths +.06 (n.s.). **Draw.** 6 s was the useful step; slower adds nothing.
+Next: kl .01 (running), then a longer discount horizon (`--gamma-tick .999`, ~50 s instead of ~17 s) for the delayed team payoff (`runs/g999`).
+
+## kl01: weaker BC anchor (kl .01, resume B, replan 120, 200 iters)
+kl_bc drifts to ~.28 (vs ~.08 at kl .05): the policy moves well away from BC.
+- vs B: it 100 kill +1.3 (CI -0.4..+3.1); it 200 **+1.7 (CI -0.2..+3.6)**, deaths -.13 (CI -.23..-.03), ttk +1.25 s (CI +.51..+2.0, slower).
+- vs start: it 100 +3.0 (CI +1.3..+4.8); it 200 **+3.4 (CI +1.4..+5.4)**, deaths -.19 (CI -.29..-.09).
+Best so far: more kills, fewer deaths, but slower kills (a more careful pack). Confirmation on 3000 fresh rounds (seed 910000) queued in `runs/confirm2/`.
+- **kl01 confirmed (3000 paired rounds, seed 910000):** kill **.194** vs B .166 vs start .151. vs B **+2.8 pts (CI +1.6..+3.9)**, deaths -.18 (CI -.23..-.12), ttk +0.74 s (CI +.30..+1.19). vs start **+4.3 (CI +3.1..+5.5)**, deaths -.24, hits +1.2. New best, installed in the mod jar (`build/kl01.json`). The BC anchor at .05 was holding the policy back once the credit fix was in.

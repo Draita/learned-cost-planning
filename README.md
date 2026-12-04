@@ -216,6 +216,7 @@ A second finding: one decision moves the return by about 0.01 against a spread o
 1. **Dead credit.** An Echo's return now runs to the end of the round. Dead Echoes keep the kill share they earned by damage, plus the team part. This removed the 1.5 s slowdown.
 2. **Fewer, weightier decisions in training.** During training, a running action is re-decided every 6 s instead of every 2 s. New sightings and damage still trigger a decision at once. In the mod the policy still decides every 2 s.
 3. **Curriculum.** A short stage on small walled arenas, then full maps.
+4. **A looser anchor.** PPO is pulled toward the behaviour-cloned start by a KL penalty. Once the credit was right, that pull (weight .05) held the policy back. At .01 the policy moves about 3x further from the start and finds better play.
 
 ### Results
 
@@ -228,20 +229,23 @@ Kill rate of the greedy policy against the behaviour-cloned start, paired test a
 | Stage A: small arenas | fixes 1-3 | +0.2 (-1.4..+1.8) | Draw |
 | **Stage B: full maps** | fixes 1-3 | +1.7 (-0.1..+3.4) | Borderline |
 | **Stage B, fresh seeds (3000 rounds)** | | **+1.5 (+0.4..+2.7)**, Echo deaths -0.06 per round | **Significant** |
+| Looser anchor, from stage B | fixes 1-4 | +3.4 (+1.4..+5.4) | Better than B? |
+| **Looser anchor, fresh seeds (3000 rounds)** | | **+4.3 (+3.1..+5.5)**, Echo deaths -0.24 per round. Against stage B: +2.8 (+1.6..+3.9) | **Significant** |
 
-Stage B kills in 16.6% of rounds against 15.1% for the start, about 10% more kills, while losing fewer Echoes. It is the policy shipped in the mod.
+The looser-anchor policy kills in 19.4% of rounds, against 16.6% for stage B and 15.1% for the start: about 29% more kills than the start, while losing about a quarter of an Echo less per round. Its kills come 0.6-0.7 s later on average: a more careful pack. It is the policy shipped in the mod.
 
 What did not help, each tested against stage B:
 
 - A reward for a fresh sighting of the player: +0.3 / -0.9 points, a draw.
 - 200 more iterations with nothing changed: -0.2 / +0.3, a draw. More training alone has plateaued.
 - Playing (not just training) at the 6 s rhythm: -2.0 points for the start policy. The slow rhythm helps learning, not play.
+- Training at a 12 s rhythm instead of 6 s: -0.3, a draw. 6 s was the useful step.
 
 ### What this shows
 
 - A rising training curve is not evidence. Only the paired test against fixed worlds separated real gains from sharper sampling.
 - In team RL, credit that ends at death punishes the agents doing the risky work. The fix was in how returns are cut, not in the reward weights.
-- The remaining gains need timing and teamwork: wait for packmates, then commit together. Those pay off late and only jointly, which is the hard case for policy gradients. The next experiments target that signal: an even slower training rhythm and a looser pull back toward the cloned start.
+- The remaining gains need timing and teamwork: wait for packmates, then commit together. Those pay off late and only jointly, which is the hard case for policy gradients. The looser anchor was the biggest single gain: the cloned start had become a ceiling. The next experiment targets the delayed signal directly, with a longer discount horizon (about 50 s instead of 17 s).
 
 ## Design notes
 

@@ -16,7 +16,7 @@ The debugging story behind the current results is in [`../docs/ppo-no-learning-a
 | `scripts/paired_compare.py` | Paired bootstrap 95% ranges between two yardstick results |
 | `scripts/diag_*.py` | The diagnostics from the audit: action overrides (`diag_control`), credit (`diag_credit`), advantage by action (`diag_advkind`), gradient signal-to-noise (`diag_gradsnr`) |
 | `tests/` | CPU tests (`JAX_PLATFORMS=cpu pytest`), including Java parity data |
-| `runs/` | Only the weights needed to run: the behaviour-cloned start (`xact/bc4-v2x3.json`), stage B (`ev/B/weights.json`, the policy in the mod), the simulated player (`player_d2.npz`) and the learned director (`dir_nn.json`) |
+| `runs/` | Only the weights needed to run: the behaviour-cloned start (`xact/bc4-v2x3.json`), stage B (`ev/B/weights.json`), the looser-anchor policy now in the mod (`kl01/weights.json`), the simulated player (`player_d2.npz`) and the learned director (`dir_nn.json`) |
 
 ## Running
 
@@ -34,6 +34,8 @@ The stage B recipe (trained at a 6 s re-decide interval, played at 2 s):
       --iters 150 --out runs/mine --save runs/mine.ck
 
 The curriculum in the main README ran 100 iterations with `small_share=0.5` first, then 150 on full maps, both resumed from an earlier dead-credit run.
+
+The current best (looser anchor) resumes stage B for 200 more iterations with `--kl-bc .01` instead of `.05`, all else the same.
 
 Compare a policy with the start:
 
